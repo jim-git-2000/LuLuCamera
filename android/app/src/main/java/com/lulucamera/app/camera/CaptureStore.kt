@@ -106,10 +106,10 @@ class CaptureStore(private val context: Context) {
             } ?: error("无法写入相册")
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(inserted, values, null, null)
+            check(resolver.update(inserted, values, null, null) == 1) { "照片未能发布到相册，请重试" }
             return inserted
         } catch (error: Exception) {
-            uri?.let { resolver.delete(it, null, null) }
+            uri?.let { runCatching { resolver.delete(it, null, null) } }
             throw error
         } finally {
             source.recycle()

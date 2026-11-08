@@ -28,7 +28,7 @@ CameraX → RGBA 分析（KEEP_ONLY_LATEST + ViewPort）
 
 `CameraSession` 只解绑自身 UseCase。初始化、同步推理和关闭位于同一分析线程；CameraX 负责背压，没有自行维护的异步 Bitmap 回收队列。相机会话版本检查丢弃切换镜头或退出后的旧回调。`ImageProxy.toBitmap()` 处理像素步幅，输入经过 ViewPort 裁剪、旋转与单次前置镜像。
 
-MediaPipe 包装图关闭会回收其 Bitmap，因此输出在包装图关闭前单独复制；native mask 在释放前复制为最大 256 × 256 的 JVM 字节置信图。UI 正在绘制的 Bitmap 由 GC 回收，不主动 recycle。屏幕底图采用对应分析帧以确保角色与快照一致，帧率受推理耗时限制，性能仍需真机验收。
+MediaPipe 包装图关闭会回收其 Bitmap，因此输出在包装图关闭前单独复制；native mask 在释放前复制为最大 256 × 256 的 JVM 字节置信图。UI 正在绘制的 Bitmap 由 GC 回收，不主动 recycle。屏幕底图采用对应分析帧以确保角色与快照一致，使用 CameraX 最新帧背压，不再额外限频；帧率受推理耗时限制，性能仍需真机验收。Debug 显示实际分析画面交付频率。
 
 `CharacterCatalog` 一次加载 `assets/characters` 中的 PNG 并计算版本摘要。实时预览和导出都调用 `SnapshotCompositor.drawCharacter`，只在 UI 另画选中框。PNG 使用整体平移、缩放、倾斜；没有独立四肢/3D 动作。资源缺失时继续使用矢量占位。
 

@@ -95,7 +95,7 @@ fun CameraScreen(viewModel: CameraViewModel) {
         else -> PermissionRequired(onRequest = { requestPermission.launch(Manifest.permission.CAMERA) },
             onSettings = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) })
     }
-        OutlinedButton(onClick = { showHistory = true }, enabled = !state.busy,
+        if (viewModel.generationConfigured || jobs.isNotEmpty()) OutlinedButton(onClick = { showHistory = true }, enabled = !state.busy,
             modifier = Modifier.align(Alignment.TopStart).padding(top = 90.dp, start = 12.dp)) { Text("生成记录") }
     }
     if (showHistory) AlertDialog(
@@ -153,7 +153,7 @@ private fun CameraContent(state: CameraUiState, viewModel: CameraViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatusChip("${state.tracks.count { it.track.state.name == "TRACKED" }} 人 · 贴图")
-            StatusChip("识别 ${state.inferenceTimeMs} ms")
+            if (com.lulucamera.app.BuildConfig.DEBUG) StatusChip("${state.analysisFps} FPS · ${state.inferenceTimeMs} ms")
         }
         Button(
             onClick = viewModel::switchCamera,
@@ -215,7 +215,7 @@ private fun PreviewContent(state: CameraUiState, viewModel: CameraViewModel) {
             }
             Spacer(Modifier.height(8.dp))
             Text("${bitmap?.width ?: capture.width} × ${bitmap?.height ?: capture.height} · " +
-                if (state.previewVariant == PreviewVariant.HD) "生成结果" else "实时分析帧", color = Color.White)
+                if (state.previewVariant == PreviewVariant.HD) "生成结果" else "本机照片", color = Color.White)
         }
         state.message?.let { MessageCard(it, viewModel::clearMessage, Modifier.align(Alignment.Center)) }
         Column(
@@ -243,8 +243,8 @@ private fun PreviewContent(state: CameraUiState, viewModel: CameraViewModel) {
                     Text("可保存现有照片，重拍后发起新任务", color = Color.White)
                 }
                 GenerationStatus.EXPIRED -> Text("可保存现有照片，重拍后发起新任务", color = Color.White)
-                else -> Button(enabled = !state.busy, onClick = {
-                    if (viewModel.generationConfigured) showConsent = true else viewModel.requestGeneration()
+                else -> if (viewModel.generationConfigured) Button(enabled = !state.busy, onClick = {
+                    showConsent = true
                 }) { Text("生成高清噜噜") }
             }
         }

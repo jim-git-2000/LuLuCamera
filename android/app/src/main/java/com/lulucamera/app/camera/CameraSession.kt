@@ -1,7 +1,6 @@
 package com.lulucamera.app.camera
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -24,7 +23,6 @@ class CameraSession(
     private val appContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
-    private val throttle = AnalysisThrottle()
     private val closed = AtomicBoolean(false)
     private val generation = AtomicLong(0)
     // 只在 analyzerExecutor 上访问 engine。
@@ -54,13 +52,12 @@ class CameraSession(
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
                     nextAnalysis.setAnalyzer(analyzerExecutor) { image ->
                         try {
-                            if (closed.get() || token != generation.get() || !throttle.shouldAnalyze(SystemClock.uptimeMillis())) return@setAnalyzer
+                            if (closed.get() || token != generation.get()) return@setAnalyzer
                             if (engine == null && !initializationFailed) {
                                 try { engine = PoseLandmarkerEngine(appContext) }
                                 catch (error: Exception) { initializationFailed = true; throw error }
                             }
                             val result = engine?.detect(image, frontCamera) ?: return@setAnalyzer
-                            throttle.recordInference(result.inferenceTimeMs)
                             mainExecutor.execute {
                                 if (closed.get() || token != generation.get()) result.frameBitmap.recycle()
                                 else onVisionResult(result)

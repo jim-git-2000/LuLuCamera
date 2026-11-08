@@ -42,7 +42,7 @@ cd android
 
 本地使用已有工具编辑和轻量检查，不自行安装或升级开发环境。正式依赖还原、构建、测试和打包由 GitHub Actions 完成，APK 由用户手动下载并在真机验收。本机缺少完整 Android SDK，因此本次不能以本地执行替代 CI。
 
-高清服务的本地运行、配置和清理方式见 [backend/README.md](backend/README.md)，接口契约见 [docs/generation-api.md](docs/generation-api.md)。Android 默认使用不可达占位地址，因此高清按钮会明确提示服务未配置；构建时通过 Gradle 属性指定正式 HTTPS 地址：
+高清服务的本地运行、配置和清理方式见 [backend/README.md](backend/README.md)，接口契约见 [docs/generation-api.md](docs/generation-api.md)。Android 默认使用不可达占位地址，因此隐藏新建高清入口；构建时通过 Gradle 属性指定正式 HTTPS 地址：
 
 ```bash
 cd android

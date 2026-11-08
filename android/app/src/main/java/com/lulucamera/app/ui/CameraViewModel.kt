@@ -46,6 +46,7 @@ data class CameraUiState(
     val imageWidth: Int = 1,
     val imageHeight: Int = 1,
     val inferenceTimeMs: Long = 0,
+    val analysisFps: Int = 0,
     val frontCamera: Boolean = false,
     val capture: CaptureSnapshot? = null,
     val previewVariant: PreviewVariant = PreviewVariant.INSTANT,
@@ -60,6 +61,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private data class LatestFrame(val bitmap: Bitmap, val tracks: List<TrackedCharacter>, val timestampMs: Long)
 
     private val preferences = application.getSharedPreferences("active-capture", Context.MODE_PRIVATE)
+    private val frameRate = com.lulucamera.app.camera.FrameRateMeter()
     private val tracker = PersonTracker()
     private val poseMapper = PoseMapper()
     private val captureStore = CaptureStore(application)
@@ -104,6 +106,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             latestFrame = LatestFrame(result.frameBitmap, characters, result.timestampMs)
             previewFrame = result.frameBitmap
         }
+        val fps = frameRate.record(android.os.SystemClock.uptimeMillis())
         val selected = mutableState.value.selectedTrackId
             ?.takeIf { id -> tracks.any { it.trackId == id && it.state != TrackState.REMOVED } }
         mutableState.update {
@@ -113,6 +116,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 imageWidth = result.imageWidth,
                 imageHeight = result.imageHeight,
                 inferenceTimeMs = result.inferenceTimeMs,
+                analysisFps = fps,
             )
         }
     }
@@ -135,6 +139,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun switchCamera() {
+        frameRate.reset()
         tracker.reset()
         poseMapper.retain(emptySet())
         previewFrame = null
@@ -142,7 +147,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             latestFrame = null
         }
         mutableState.update {
-            it.copy(frontCamera = !it.frontCamera, tracks = emptyList(), selectedTrackId = null)
+            it.copy(frontCamera = !it.frontCamera, tracks = emptyList(), selectedTrackId = null, analysisFps = 0, inferenceTimeMs = 0, message = null)
         }
     }
 
@@ -234,7 +239,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         mutableState.update { it.copy(busy = true) }
         viewModelScope.launch {
             val captureId = File(job.originalPath).parentFile?.name
-            val snapshot = withContext(Dispatchers.IO) { captureId?.let(captureStore::restore) }
+            val snapshot = runCatching { withContext(Dispatchers.IO) { captureId?.let(captureStore::restore) } }.getOrNull()
             if (snapshot == null) {
                 mutableState.update { it.copy(busy = false, message = "本地照片已清理，请查看已保存的相册照片") }
             } else {
@@ -258,6 +263,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retake() {
         if (mutableState.value.busy) return
+        frameRate.reset()
         tracker.reset()
         poseMapper.retain(emptySet())
         previewFrame = null
@@ -267,6 +273,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         mutableState.update {
             it.copy(
                 page = AppPage.CAMERA,
+                tracks = emptyList(),
+                selectedTrackId = null,
+                analysisFps = 0,
+                inferenceTimeMs = 0,
                 capture = null,
                 generationJob = null,
                 previewVariant = PreviewVariant.INSTANT,
