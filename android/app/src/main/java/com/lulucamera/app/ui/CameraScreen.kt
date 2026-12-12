@@ -1,6 +1,9 @@
 package com.lulucamera.app.ui
 
 import android.Manifest
+import android.app.Activity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -72,6 +75,14 @@ import com.lulucamera.app.model.TrackState
 fun CameraScreen(viewModel: CameraViewModel) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    DisposableEffect(view, state.page) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previous = controller?.isAppearanceLightStatusBars
+        if (state.page == AppPage.PREVIEW) controller?.isAppearanceLightStatusBars = false
+        onDispose { if (previous != null) controller?.isAppearanceLightStatusBars = previous }
+    }
     val jobs by viewModel.recentJobs.collectAsStateWithLifecycle()
     var showHistory by remember { mutableStateOf(false) }
     var hasPermission by remember {

@@ -1,6 +1,7 @@
 package com.lulucamera.app.camera
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -15,7 +16,16 @@ import com.lulucamera.app.model.PersonObservation
 import com.lulucamera.app.model.PersonPose
 import com.lulucamera.app.model.PersonTrack
 import com.lulucamera.app.model.TrackState
+import com.lulucamera.app.model.PointN
+import com.lulucamera.app.vision.PoseLandmarkerEngine
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,16 +84,6 @@ class CaptureGalleryTest {
                 display.recycle()
             }
         }
-        // 仅供 Actions 全新模拟器下一步从主界面复测。普通 instrumentation 测试不更改当前预览。
-        if (InstrumentationRegistry.getArguments().getString("preparePreview") == "yes") {
-            val prefs = context.getSharedPreferences("active-capture", Context.MODE_PRIVATE)
-            check(!prefs.contains("captureId") && !prefs.contains("saveBoth"))
-            val tracks = listOf(person(0, CharacterId.LULU_A, 6, 11))
-            val display = SnapshotCompositor.render(bitmap, tracks)
-            val preview = store.create(CameraFrame(bitmap, display, tracks, 1), false)
-            check(prefs.edit().putString("captureId", preview.captureId).commit())
-            display.recycle()
-        }
         val original = store.create(CameraFrame(bitmap, bitmap, emptyList(), 2), false)
         try {
             val restored = requireNotNull(store.restore(original.captureId))
@@ -92,6 +92,71 @@ class CaptureGalleryTest {
             assertFalse(File(restored.maskPath).exists())
         } finally {
             File(original.originalPath).parentFile!!.deleteRecursively()
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun detectsTwoPeopleAndReplacesOnlyTheChosenSubject() {
+        CharacterCatalog.load(context)
+        val bitmap = InstrumentationRegistry.getInstrumentation().context.assets.open("two_adults.png").use {
+            requireNotNull(BitmapFactory.decodeStream(it))
+        }
+        val scope = CoroutineScope(Dispatchers.Main)
+        val frames = Channel<CameraFrame>(Channel.UNLIMITED)
+        try {
+            val processor = FrameProcessor(scope,
+                onFrame = { frame, _, _ -> frames.trySend(frame) },
+                onError = { frames.close(IllegalStateException(it)) })
+            val left = PointN(.26f, .35f)
+            val right = PointN(.73f, .35f)
+            val processed = runBlocking {
+                withTimeout(60_000) {
+                    PoseLandmarkerEngine(context).use { engine ->
+                        repeat(3) {
+                            val result = engine.detectFrame(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+                            withContext(Dispatchers.Main) { processor.submit(result) }
+                            if (it < 2) frames.receive()
+                        }
+                    }
+                    val tracked = frames.receive()
+                    val first = requireNotNull(processor.hitTest(tracked, left)) { "左侧人物未识别" }
+                    val second = requireNotNull(processor.hitTest(tracked, right)) { "右侧人物未识别" }
+                    assertNotEquals(first, second)
+                    assertEquals(2, tracked.tracks.count { it.track.observation.mask != null && it.track.missedFrames == 0 })
+                    withContext(Dispatchers.Main) { check(processor.choose(first, CharacterId.LULU_A)) }
+                    val single = frames.receive()
+                    assertEquals(1, single.tracks.count { it.isReplaced })
+                    withContext(Dispatchers.Main) { check(processor.choose(second, CharacterId.LULU_B)) }
+                    val both = frames.receive()
+                    assertEquals(2, both.tracks.count { it.isReplaced })
+                    assertTrue(both.tracks.any { it.track.trackId == second && it.track.selectedCharacter == CharacterId.LULU_B })
+                    assertFalse(both.display.sameAs(single.display))
+                    single
+                }
+            }
+            assertTrue(processed.original.sameAs(bitmap))
+            val x = (bitmap.width * left.x).toInt()
+            val y = (bitmap.height * left.y).toInt()
+            assertNotEquals(bitmap.getPixel(x, y), processed.display.getPixel(x, y))
+            // 样片右侧人物与左侧分离，逐行校验右侧 45% 的所有像素。
+            val start = (bitmap.width * .55f).toInt()
+            val width = bitmap.width - start
+            val before = IntArray(width)
+            val after = IntArray(width)
+            for (row in 0 until bitmap.height) {
+                bitmap.getPixels(before, 0, width, start, row, width, 1)
+                processed.display.getPixels(after, 0, width, start, row, width, 1)
+                assertArrayEquals("旁人区域发生变化，行号 $row", before, after)
+            }
+            // 仅供 Actions 全新模拟器从主界面复测。普通仪器测试不更改当前预览。
+            if (InstrumentationRegistry.getArguments().getString("preparePreview") == "yes") {
+                val prefs = context.getSharedPreferences("active-capture", Context.MODE_PRIVATE)
+                check(!prefs.contains("captureId") && !prefs.contains("saveBoth"))
+                val preview = CaptureStore(context).create(processed, false)
+                check(prefs.edit().putString("captureId", preview.captureId).commit())
+            }
+        } finally {
+            scope.cancel()
             bitmap.recycle()
         }
     }

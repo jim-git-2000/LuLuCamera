@@ -35,9 +35,13 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
 
     fun detect(image: ImageProxy, mirrorInput: Boolean): VisionResult {
         val start = SystemClock.uptimeMillis()
+        return detectFrame(image.upright(mirrorInput), start)
+    }
+
+    /** 调用方交出方向已校正的底图。成功后由 VisionResult 持有，失败时在这里回收。 */
+    internal fun detectFrame(oriented: Bitmap, start: Long = SystemClock.uptimeMillis()): VisionResult {
         val timestamp = maxOf(start, lastTimestamp + 1).also { lastTimestamp = it }
         val frameId = ++frameCounter
-        val oriented = image.upright(mirrorInput)
         try {
             // 对归一化坐标等比缩小推理输入。快门仍使用相机交付的完整同帧图。
             val scale = minOf(1f, 640f / maxOf(oriented.width, oriented.height))

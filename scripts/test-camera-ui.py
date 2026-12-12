@@ -39,7 +39,7 @@ def tap(label):
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or not adb("get-serialno").startswith(b"emulator-"):
         raise RuntimeError("只允许使用 Actions 临时模拟器")
-    # 测试快照由 CaptureGalleryTest 生成，源图为纯蓝色，无个人信息。
+    # 测试快照由 CaptureGalleryTest 生成，源图为双人合成场景，无个人信息。
     wait_for("保存噜噜图")
     tap("同时保存噜噜图和原图")
     wait_for("保存两张")
@@ -60,6 +60,8 @@ def main():
         which = "original" if path.endswith("_original.png") else "instant"
         source = adb("exec-out", "run-as", APP, "cat", f"files/captures/{capture}/{which}.png")
         assert source.startswith(b"\x89PNG") and source == adb("exec-out", "cat", f"{gallery}/{path}")
+        if which == "instant":
+            Path("example.png").write_bytes(source)
     tap("重拍")
     wait_for("拍照")
     # 两个镜头均须完成模型推理，排除仅显示原图的降级模式。
@@ -70,6 +72,13 @@ def main():
     Path("camera.png").write_bytes(adb("exec-out", "screencap", "-p"))
     tap("拍照")
     wait_for("保存原图")
+    tap("保存原图")
+    for _ in range(20):
+        time.sleep(.5)
+        new_names = set(adb("shell", "ls", gallery).decode().split()) - set(photos)
+        if new_names:
+            break
+    assert len(new_names) == 1 and new_names.pop().endswith("_original.png"), "原图应单独保存"
     print("::notice::已验证双存、文件一致性、重拍、前后摄像头与原图拍摄")
 
 

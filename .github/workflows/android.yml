@@ -112,6 +112,7 @@ jobs:
             launch.log
             ui.xml
             crash.log
+            example.png
             preview.png
             camera.png
           if-no-files-found: ignore
