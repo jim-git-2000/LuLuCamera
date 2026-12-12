@@ -15,9 +15,16 @@ import re
 import sys
 
 lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
-errors = [line for line in lines if re.search(
-    r"^e: |^\s*> |\.kts?:\d+|^Execution failed|^Build file |^Line \d+:|^.+ FAILED$|: error: |^.*Error: ", line
+errors = [line for line in lines if not line.startswith("w: ") and re.search(
+    r"^e: |^Build file |^.+ FAILED$|: error: |^.*Error: |^.*Exception: ", line
 )]
+if "* What went wrong:" in lines:
+    start = lines.index("* What went wrong:") + 1
+    for line in lines[start:]:
+        if line.startswith("* "):
+            break
+        if line.strip():
+            errors.append(line)
 if not errors:
     errors = lines[-18:]
 for message in list(dict.fromkeys(errors))[:10]:

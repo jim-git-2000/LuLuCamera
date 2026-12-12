@@ -28,8 +28,8 @@ val releaseSigningReady = listOf(
 ).all { it.isPresent }
 
 // 原始参考截图保留在工作区。仅将两张运行素材放进 APK。
-val runtimeAssets = layout.buildDirectory.dir("generated/luluAssets")
-val syncLuluCharacters by tasks.registering(Sync::class) {
+val runtimeAssets = layout.buildDirectory.dir("generated/luluAssets").get().asFile
+val syncLuluCharacters = tasks.register<Sync>("syncLuluCharacters") {
     from(rootProject.file("../assets")) {
         include("characters/lulu_a.png", "characters/lulu_b.png")
     }
