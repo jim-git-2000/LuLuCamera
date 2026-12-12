@@ -11,7 +11,7 @@ CameraX → RGBA 分析（KEEP_ONLY_LATEST + ViewPort）
                  ↓
        Tracker / 像素点选 / A-B 绑定
                  ↓
-          PNG 或占位角色共用 Canvas 绘制
+          掩码补色、绘制角色、还原旁人
                  ↓
        同帧预览 ── 快门冻结 ── CaptureStore / MediaStore
                                     ↓ 用户同意

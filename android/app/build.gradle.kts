@@ -77,7 +77,7 @@ android {
     }
 
     sourceSets.getByName("main").assets.srcDir(runtimeAssets)
-    androidResources.noCompress += "task"
+    androidResources { noCompress += "task" }
 
     buildFeatures {
         compose = true
@@ -98,7 +98,7 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(syncLuluCharacters) }
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(syncLuluCharacters) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
