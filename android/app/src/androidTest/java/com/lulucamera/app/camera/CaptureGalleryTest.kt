@@ -1,5 +1,6 @@
 package com.lulucamera.app.camera
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -72,6 +73,16 @@ class CaptureGalleryTest {
                 File(snapshot.originalPath).parentFile!!.deleteRecursively()
                 display.recycle()
             }
+        }
+        // 仅供 Actions 全新模拟器下一步从主界面复测。普通 instrumentation 测试不更改当前预览。
+        if (InstrumentationRegistry.getArguments().getString("preparePreview") == "yes") {
+            val prefs = context.getSharedPreferences("active-capture", Context.MODE_PRIVATE)
+            check(!prefs.contains("captureId") && !prefs.contains("saveBoth"))
+            val tracks = listOf(person(0, CharacterId.LULU_A, 6, 11))
+            val display = SnapshotCompositor.render(bitmap, tracks)
+            val preview = store.create(CameraFrame(bitmap, display, tracks, 1), false)
+            check(prefs.edit().putString("captureId", preview.captureId).commit())
+            display.recycle()
         }
         val original = store.create(CameraFrame(bitmap, bitmap, emptyList(), 2), false)
         try {

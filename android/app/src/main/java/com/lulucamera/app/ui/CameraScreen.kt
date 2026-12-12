@@ -161,6 +161,7 @@ private fun CameraContent(state: CameraUiState, viewModel: CameraViewModel, hist
                     modifier = Modifier.weight(1f, fill = false).wrapContentWidth()) {
                     val status = when {
                         state.frame == null -> "相机启动中…"
+                        !state.frame.recognitionReady -> "仅拍原图"
                         diagnostics -> "${state.analysisFps} FPS · ${state.inferenceTimeMs} ms"
                         else -> "已识别 $count 人"
                     }
@@ -178,6 +179,7 @@ private fun CameraContent(state: CameraUiState, viewModel: CameraViewModel, hist
                         if (active == null || state.waitingForPerson) {
                             val hint = when {
                                 state.waitingForPerson -> "暂时看不清人物，请正对镜头"
+                                state.frame?.recognitionReady == false -> "人物识别未启动，请切换镜头重试"
                                 count == 0 -> "请让人物入镜"
                                 else -> "轻点人物，选择噜噜"
                             }

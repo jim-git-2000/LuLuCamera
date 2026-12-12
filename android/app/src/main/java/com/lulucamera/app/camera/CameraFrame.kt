@@ -17,4 +17,5 @@ class CameraFrame(
     val display: Bitmap,
     val tracks: List<TrackedCharacter>,
     val timestampMs: Long,
+    val recognitionReady: Boolean = true,
 )

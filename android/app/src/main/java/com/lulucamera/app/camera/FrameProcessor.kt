@@ -51,7 +51,7 @@ class FrameProcessor(
                             TrackedCharacter(track, pose)
                         }
                         val display = SnapshotCompositor.render(result.frameBitmap, tracks)
-                        CameraFrame(result.frameBitmap, display, tracks, result.timestampMs)
+                        CameraFrame(result.frameBitmap, display, tracks, result.timestampMs, result.frameId > 0)
                     }
                     if (request.revision == revision) {
                         val now = SystemClock.uptimeMillis()
