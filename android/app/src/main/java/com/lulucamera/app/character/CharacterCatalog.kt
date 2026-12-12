@@ -31,17 +31,19 @@ object CharacterCatalog {
             while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 1536) {
                 options.inSampleSize *= 2
             }
-            checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
-                .also(::clearTransparentNoise)
+            prepareSprite(checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)))
         }
         version = "png-" + digest.digest().take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
         sprites = decoded
     }
 
-    // 透明留白中散落的 alpha=1 像素会在合成后把背景颜色改动一级。
-    // 解码时分块清理一次，保留主体边缘的抗锯齿，不修改源文件。
-    private fun clearTransparentNoise(bitmap: Bitmap) {
+    // 按可见轮廓计算高度，避免素材底部留白使脚底悬空。只在加载时处理，不修改源文件。
+    private fun prepareSprite(bitmap: Bitmap): Bitmap {
         val width = bitmap.width
+        var left = width
+        var top = bitmap.height
+        var right = -1
+        var bottom = -1
         val rows = 64
         val pixels = IntArray(width * rows)
         for (y in 0 until bitmap.height step rows) {
@@ -49,13 +51,31 @@ object CharacterCatalog {
             bitmap.getPixels(pixels, 0, width, 0, y, width, height)
             var changed = false
             for (i in 0 until width * height) {
-                if (pixels[i] ushr 24 == 1) {
+                val alpha = pixels[i] ushr 24
+                if (alpha == 1) {
+                    // 留白里散落的 alpha=1 像素会把背景颜色改动一级。
                     pixels[i] = 0
                     changed = true
+                } else if (alpha >= 24) {
+                    val px = i % width
+                    val py = y + i / width
+                    left = minOf(left, px)
+                    top = minOf(top, py)
+                    right = maxOf(right, px)
+                    bottom = maxOf(bottom, py)
                 }
             }
             if (changed) bitmap.setPixels(pixels, 0, width, 0, y, width, height)
         }
+        require(right >= left && bottom >= top) { "角色图片缺少可见主体" }
+        // 留少量抗锯齿边缘。
+        left = maxOf(0, left - 3)
+        top = maxOf(0, top - 3)
+        val w = minOf(width, right + 4) - left
+        val h = minOf(bitmap.height, bottom + 4) - top
+        val trimmed = Bitmap.createBitmap(bitmap, left, top, w, h)
+        if (trimmed !== bitmap) bitmap.recycle()
+        return trimmed
     }
 
     fun sprite(id: CharacterId): Bitmap? = sprites[id]

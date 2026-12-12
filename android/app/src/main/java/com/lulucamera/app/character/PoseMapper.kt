@@ -29,7 +29,7 @@ class PoseMapper(private val smoothing: Float = 0.35f) {
         val raw = if (visible != null && visible.height >= .08f && visible.width > 0f) {
             // 半身自拍时髋点可能在画外。用可见掩码定位，无需伪造髋点。
             val centerX = torsoPose?.anchor?.x?.coerceIn(visible.left, visible.right) ?: visible.center.x
-            val height = (visible.height * 1.045f).coerceAtMost(1.04f)
+            val height = visible.height
             val anchor = PointN(centerX, visible.center.y)
             torsoPose?.copy(anchor = anchor, scale = height)
                 ?: CharacterPose(anchor, height, 0f, 0f, 0f, 0f, 0f, 0f, false)

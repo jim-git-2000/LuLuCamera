@@ -55,7 +55,8 @@ class PoseMapperTest {
         val mapped = requireNotNull(PoseMapper().map(1, PersonPose(emptyMap()), mask))
         org.junit.Assert.assertEquals(.5f, mapped.anchor.x, .001f)
         org.junit.Assert.assertEquals(.6f, mapped.anchor.y, .001f)
-        assertTrue(mapped.scale in .8f..1f)
+        org.junit.Assert.assertEquals(mask.top, mapped.anchor.y - mapped.scale / 2, .001f)
+        org.junit.Assert.assertEquals(mask.bottom, mapped.anchor.y + mapped.scale / 2, .001f)
     }
 
     private fun basePose(vararg overrides: Pair<Joint, Keypoint>): PersonPose {

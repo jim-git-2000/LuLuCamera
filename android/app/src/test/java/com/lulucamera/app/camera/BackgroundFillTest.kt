@@ -32,4 +32,24 @@ class BackgroundFillTest {
         val result = BackgroundFill.patch(IntArray(20), ByteArray(20) { BackgroundFill.TARGET }, 4, 5)
         assertTrue(result.all { it == 0 })
     }
+
+    @Test fun coversMissedEdgesThenFeathersIntoTheBackground() {
+        val colors = IntArray(121) { 0x449966 }
+        val mask = ByteArray(121)
+        mask[60] = BackgroundFill.TARGET
+        for (i in 60..62) colors[i] = 0xff0000
+        val result = BackgroundFill.patch(colors, mask, 11, 11)
+        for (i in 60..62) assertEquals(0xff449966.toInt(), result[i])
+        assertEquals(0x80449966.toInt(), result[63])
+        assertEquals(0, result[64])
+    }
+
+    @Test fun favorsContinuousBackgroundOverMixingWallAndFloor() {
+        val colors = IntArray(121) { if (it / 11 < 5) 0xffffff else 0 }
+        val mask = ByteArray(121)
+        mask[60] = BackgroundFill.TARGET
+        val result = BackgroundFill.patch(colors, mask, 11, 11)
+        assertEquals(255, result[60] ushr 24)
+        assertTrue((result[60] and 255) < 10)
+    }
 }

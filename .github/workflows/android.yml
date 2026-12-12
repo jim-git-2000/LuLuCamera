@@ -113,6 +113,7 @@ jobs:
             ui.xml
             crash.log
             example.png
+            example-both.png
             preview.png
             camera.png
           if-no-files-found: ignore

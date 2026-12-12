@@ -55,6 +55,10 @@ class CaptureGalleryTest {
         }
         val bystander = person(1, CharacterId.HUMAN, 13, 15)
         for (character in listOf(CharacterId.LULU_A, CharacterId.LULU_B)) {
+            val sprite = requireNotNull(CharacterCatalog.sprite(character))
+            val foot = IntArray(sprite.width)
+            sprite.getPixels(foot, 0, sprite.width, 0, sprite.height - 4, sprite.width, 1)
+            assertTrue("角色脚底留白过多", foot.any { Color.alpha(it) >= 24 })
             val tracks = listOf(person(0, character, 6, 11), bystander)
             val display = SnapshotCompositor.render(bitmap, tracks)
             assertEquals(Color.BLUE, bitmap.getPixel(90, 160))
@@ -131,6 +135,11 @@ class CaptureGalleryTest {
                     assertEquals(2, both.tracks.count { it.isReplaced })
                     assertTrue(both.tracks.any { it.track.trackId == second && it.track.selectedCharacter == CharacterId.LULU_B })
                     assertFalse(both.display.sameAs(single.display))
+                    if (InstrumentationRegistry.getArguments().getString("preparePreview") == "yes") {
+                        File(context.filesDir, "example-both.png").outputStream().use {
+                            check(both.display.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    }
                     single
                 }
             }

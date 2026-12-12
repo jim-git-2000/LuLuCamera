@@ -6,8 +6,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import com.lulucamera.app.character.CharacterCatalog
+import com.lulucamera.app.model.Joint
 import com.lulucamera.app.model.PointN
 import kotlin.math.roundToInt
 
@@ -68,6 +71,18 @@ object SnapshotCompositor {
             val y = pose.anchor.y * h
             canvas.save()
             canvas.rotate(pose.bodyTiltDegrees, x, y)
+            // 只在全身入镜时绘制脚底的柔和接触阴影，避免半身自拍出现悬浮阴影。
+            val joints = person.track.observation.pose
+            if (y + height / 2 < h && joints.reliablePoint(Joint.LEFT_ANKLE) != null &&
+                joints.reliablePoint(Joint.RIGHT_ANKLE) != null) {
+                canvas.save()
+                canvas.translate(x, y + height * .496f)
+                canvas.scale(width * .44f, height * .028f)
+                paint.shader = RadialGradient(0f, 0f, 1f, 0x61000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                canvas.drawCircle(0f, 0f, 1f, paint)
+                paint.shader = null
+                canvas.restore()
+            }
             canvas.drawBitmap(sprite, null, RectF(x - width / 2, y - height / 2,
                 x + width / 2, y + height / 2), paint)
             canvas.restore()

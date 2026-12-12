@@ -44,6 +44,14 @@ def main():
     tap("同时保存噜噜图和原图")
     wait_for("保存两张")
     Path("preview.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    # 冷启动恢复刚才的替换图和勾选状态，再验证取消勾选及重新勾选。
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/com.lulucamera.app.MainActivity")
+    wait_for("保存两张")
+    tap("同时保存噜噜图和原图")
+    wait_for("保存噜噜图")
+    tap("同时保存噜噜图和原图")
+    wait_for("保存两张")
     tap("原图")
     tap("保存两张")
     gallery = "/sdcard/Pictures/LuLuCamera"
@@ -62,6 +70,9 @@ def main():
         assert source.startswith(b"\x89PNG") and source == adb("exec-out", "cat", f"{gallery}/{path}")
         if which == "instant":
             Path("example.png").write_bytes(source)
+    both = adb("exec-out", "run-as", APP, "cat", "files/example-both.png")
+    assert both.startswith(b"\x89PNG") and both != Path("example.png").read_bytes()
+    Path("example-both.png").write_bytes(both)
     tap("重拍")
     wait_for("拍照")
     # 两个镜头均须完成模型推理，排除仅显示原图的降级模式。
@@ -79,7 +90,7 @@ def main():
         if new_names:
             break
     assert len(new_names) == 1 and new_names.pop().endswith("_original.png"), "原图应单独保存"
-    print("::notice::已验证双存、文件一致性、重拍、前后摄像头与原图拍摄")
+    print("::notice::已验证冷启动保留勾选、双存、文件一致性、重拍、前后摄像头与原图拍摄")
 
 
 if __name__ == "__main__":

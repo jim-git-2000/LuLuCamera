@@ -70,8 +70,9 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
                             val width = minOf(native.width, 256)
                             val height = minOf(native.height, 256)
                             PersonMask(width, height, ByteArray(width * height) { offset ->
-                                val x = (offset % width) * native.width / width
-                                val y = (offset / width) * native.height / height
+                                // 采样格中心，与合成时的像素中心坐标一致。
+                                val x = (2 * (offset % width) + 1) * native.width / (2 * width)
+                                val y = (2 * (offset / width) + 1) * native.height / (2 * height)
                                 val value = buffer.get(y * native.width + x)
                                 (if (value.isFinite()) (value.coerceIn(0f, 1f) * 255).toInt() else 0).toByte()
                             })
