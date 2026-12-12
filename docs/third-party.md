@@ -25,6 +25,6 @@
 
 当前没有复制 ByteTrack、KalidoKit 或其他仓库源码。人物关联和动作映射为项目内的轻量实现，后续若迁移上游代码，必须记录文件、commit、修改范围及 NOTICE。
 
-后端其余固定依赖见 `backend/pyproject.toml`。正式噜噜 A/B 模型、生成模型和参考图尚未提供；当前矢量占位角色完全由项目代码绘制，不包含第三方图像或模型资产。声明的 GPU 可选依赖尚未在本机安装或运行。
+后端其余固定依赖见 `backend/pyproject.toml`。A/B 运行素材根据用户提供的角色图片提取并重绘，详见 [素材记录](../assets/characters/README.md)。CI 在临时模拟器中使用 reactivecircus/android-emulator-runner@v2 执行安装检查。声明的 GPU 可选依赖尚未在本机安装或运行。
 
 首次 CI 修正：SDK 仓库未找到 `platforms;android-37`，客户端与 CI 统一使用 API 36。Compose BOM 回到 2025.08.00；Google Maven 的 `lifecycle-runtime-compose-android:2.12.0` 返回 404，Lifecycle 改为 2.9.4。未使用的 SceneView 暂不加入依赖图，避免通过候选渲染库引入更高 Compose 要求。完整依赖解析和 AAR SDK 要求仍由 CI 验证。

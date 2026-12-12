@@ -13,6 +13,7 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import com.lulucamera.app.model.*
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /** 仅在同一个 CameraX 分析线程上创建、调用和关闭；背压由 CameraX 管理。 */
 class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, maxPoses: Int = 3) : AutoCloseable {
@@ -36,25 +37,23 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
         val start = SystemClock.uptimeMillis()
         val timestamp = maxOf(start, lastTimestamp + 1).also { lastTimestamp = it }
         val frameId = ++frameCounter
-        val rotation = image.imageInfo.rotationDegrees
-        val crop = image.cropRect
-        // CameraX 自带转换处理 rowStride / pixelStride，不能假设 RGBA 行紧密排列。
-        val raw = image.toBitmap()
-        val matrix = Matrix().apply {
-            postRotate(rotation.toFloat())
-            if (mirrorInput) postScale(-1f, 1f)
-        }
-        val oriented = try { Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height(), matrix, true) }
-        catch (error: Exception) { raw.recycle(); throw error }
-        if (raw !== oriented) raw.recycle()
+        val oriented = image.upright(mirrorInput)
         try {
-            BitmapImageBuilder(oriented).build().use { input ->
+            // 对归一化坐标等比缩小推理输入。快门仍使用相机交付的完整同帧图。
+            val scale = minOf(1f, 640f / maxOf(oriented.width, oriented.height))
+            val inputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(oriented,
+                (oriented.width * scale).roundToInt(), (oriented.height * scale).roundToInt(), true)
+            else oriented.copy(Bitmap.Config.ARGB_8888, false)
+            BitmapImageBuilder(inputBitmap).build().use { input ->
                 val result = landmarker.detectForVideo(input, timestamp)
                 val masks = result.segmentationMasks().orElse(emptyList())
                 try {
                     val observations = result.landmarks().mapIndexedNotNull { index, landmarks ->
                         val joints = Joint.entries.mapNotNull { joint ->
-                            landmarks.getOrNull(joint.mediaPipeIndex)?.let { landmark ->
+                            landmarks.getOrNull(joint.mediaPipeIndex)?.takeIf {
+                                it.x().isFinite() && it.y().isFinite() &&
+                                    it.visibility().orElse(0f).isFinite() && it.presence().orElse(0f).isFinite()
+                            }?.let { landmark ->
                                 joint to Keypoint(PointN(landmark.x(), landmark.y()),
                                     landmark.visibility().orElse(0f), landmark.presence().orElse(0f))
                             }
@@ -77,8 +76,7 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
                             joints.values.count(Keypoint::isReliable).toFloat() / Joint.entries.size, mask)
                     }
                     return VisionResult(frameId, timestamp, oriented.width, oriented.height,
-                        (SystemClock.uptimeMillis() - start).coerceAtLeast(0), observations,
-                        oriented.copy(Bitmap.Config.ARGB_8888, false))
+                        (SystemClock.uptimeMillis() - start).coerceAtLeast(0), observations, oriented)
                 } finally { masks.forEach { it.close() } }
             }
         } catch (error: Exception) {
@@ -87,4 +85,19 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
         }
     }
     override fun close() = landmarker.close()
+}
+
+internal fun ImageProxy.upright(mirrorInput: Boolean): Bitmap {
+    val rotation = imageInfo.rotationDegrees
+    val crop = cropRect
+    // CameraX 自带转换处理 rowStride / pixelStride，不能假设 RGBA 行紧密排列。
+    val raw = toBitmap()
+    val matrix = Matrix().apply {
+        postRotate(rotation.toFloat())
+        if (mirrorInput) postScale(-1f, 1f)
+    }
+    val oriented = try { Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height(), matrix, true) }
+    catch (error: Exception) { raw.recycle(); throw error }
+    if (raw !== oriented) raw.recycle()
+    return oriented
 }

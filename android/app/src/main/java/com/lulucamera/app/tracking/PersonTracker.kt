@@ -93,7 +93,7 @@ class PersonTracker(
     }
 
     @Synchronized
-    fun hitTest(point: PointN): PersonTrack? = snapshot()
+    fun hitTest(point: PointN, visible: List<PersonTrack> = snapshot()): PersonTrack? = visible
         .asSequence()
         .filter { it.state == TrackState.TRACKED && (it.observation.mask?.contains(point)
             ?: it.observation.bounds.contains(point)) }

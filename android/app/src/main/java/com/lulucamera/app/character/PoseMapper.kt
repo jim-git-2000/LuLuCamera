@@ -3,6 +3,7 @@ package com.lulucamera.app.character
 import com.lulucamera.app.model.Joint
 import com.lulucamera.app.model.PersonPose
 import com.lulucamera.app.model.PointN
+import com.lulucamera.app.model.RectN
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -23,7 +24,22 @@ class PoseMapper(private val smoothing: Float = 0.35f) {
     private val previous = mutableMapOf<Long, CharacterPose>()
 
     @Synchronized
-    fun map(trackId: Long, pose: PersonPose): CharacterPose? {
+    fun map(trackId: Long, pose: PersonPose, visible: RectN? = null, aspect: Float = 1f): CharacterPose? {
+        val torsoPose = fromJoints(pose, aspect)
+        val raw = if (visible != null && visible.height >= .08f && visible.width > 0f) {
+            // 半身自拍时髋点可能在画外。用可见掩码定位，无需伪造髋点。
+            val centerX = torsoPose?.anchor?.x?.coerceIn(visible.left, visible.right) ?: visible.center.x
+            val height = (visible.height * 1.045f).coerceAtMost(1.04f)
+            val anchor = PointN(centerX, visible.center.y)
+            torsoPose?.copy(anchor = anchor, scale = height)
+                ?: CharacterPose(anchor, height, 0f, 0f, 0f, 0f, 0f, 0f, false)
+        } else torsoPose ?: return null
+        val smoothed = previous[trackId]?.let { old -> interpolate(old, raw, smoothing) } ?: raw
+        previous[trackId] = smoothed
+        return smoothed
+    }
+
+    private fun fromJoints(pose: PersonPose, aspect: Float): CharacterPose? {
         val leftShoulder = pose.reliablePoint(Joint.LEFT_SHOULDER) ?: return null
         val rightShoulder = pose.reliablePoint(Joint.RIGHT_SHOULDER) ?: return null
         val leftHip = pose.reliablePoint(Joint.LEFT_HIP) ?: return null
@@ -39,14 +55,15 @@ class PoseMapper(private val smoothing: Float = 0.35f) {
             torso * 2.7f
         }
         // 左右肩在前后镜头会反向，斜率角应以无向线计算，避免直立姿态固定倾斜 25°。
-        var shoulderAngle = angleDegrees(leftShoulder, rightShoulder)
+        var shoulderAngle = angleDegrees(leftShoulder.copy(x = leftShoulder.x * aspect),
+            rightShoulder.copy(x = rightShoulder.x * aspect))
         if (shoulderAngle > 90f) shoulderAngle -= 180f
         if (shoulderAngle < -90f) shoulderAngle += 180f
         shoulderAngle = shoulderAngle.coerceIn(-25f, 25f)
         val shoulderWidth = leftShoulder.distanceTo(rightShoulder).coerceAtLeast(0.04f)
         val hipWidth = leftHip.distanceTo(rightHip).coerceAtLeast(0.04f)
-        val raw = CharacterPose(
-            anchor = hipCenter,
+        return CharacterPose(
+            anchor = hipCenter.clamped(),
             scale = (height * 1.08f).coerceIn(0.18f, 1.15f),
             bodyTiltDegrees = shoulderAngle,
             headYaw = ((shoulderWidth - hipWidth) / shoulderWidth).coerceIn(-0.35f, 0.35f),
@@ -56,10 +73,9 @@ class PoseMapper(private val smoothing: Float = 0.35f) {
             rightHindLegDegrees = limbAngle(pose, Joint.RIGHT_HIP, Joint.RIGHT_KNEE, 35f),
             reliable = true,
         )
-        val smoothed = previous[trackId]?.let { old -> interpolate(old, raw, smoothing) } ?: raw
-        previous[trackId] = smoothed
-        return smoothed
     }
+
+    private fun PointN.clamped() = PointN(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
 
     @Synchronized
     fun retain(ids: Set<Long>) { previous.keys.retainAll(ids) }

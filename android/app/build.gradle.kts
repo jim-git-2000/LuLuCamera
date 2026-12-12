@@ -27,6 +27,15 @@ val releaseSigningReady = listOf(
     releaseKeyPassword,
 ).all { it.isPresent }
 
+// 原始参考截图保留在工作区。仅将两张运行素材放进 APK。
+val runtimeAssets = layout.buildDirectory.dir("generated/luluAssets")
+val syncLuluCharacters by tasks.registering(Sync::class) {
+    from(rootProject.file("../assets")) {
+        include("characters/lulu_a.png", "characters/lulu_b.png")
+    }
+    into(runtimeAssets)
+}
+
 android {
     namespace = "com.lulucamera.app"
     compileSdk = 36
@@ -35,8 +44,8 @@ android {
         applicationId = "com.lulucamera.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", apiBaseUrlLiteral.get())
     }
@@ -67,8 +76,8 @@ android {
         }
     }
 
-    // 直接打包统一素材目录；补图后不需要复制到第二处。
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../assets"))
+    sourceSets.getByName("main").assets.srcDir(runtimeAssets)
+    androidResources.noCompress += "task"
 
     buildFeatures {
         compose = true
@@ -89,6 +98,8 @@ android {
     }
 }
 
+tasks.named("preBuild") { dependsOn(syncLuluCharacters) }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -108,7 +119,6 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
-    implementation(libs.androidx.camera.effects)
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)

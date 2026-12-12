@@ -1,15 +1,9 @@
 package com.lulucamera.app.camera
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.MediaStore
 import com.lulucamera.app.character.CharacterCatalog
 import com.lulucamera.app.model.CharacterId
-import com.lulucamera.app.model.TrackState
-import com.lulucamera.app.ui.TrackedCharacter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,43 +23,39 @@ data class CaptureSnapshot(
 )
 
 class CaptureStore(private val context: Context) {
-    fun create(source: Bitmap, tracks: List<TrackedCharacter>, frontCamera: Boolean): CaptureSnapshot {
+    fun create(frame: CameraFrame, frontCamera: Boolean): CaptureSnapshot {
         val captureId = UUID.randomUUID().toString()
-        val directory = File(context.filesDir, "captures/$captureId").apply { mkdirs() }
-        val rendered = SnapshotCompositor.render(source, tracks)
-        val mask = SnapshotCompositor.createEditMask(source.width, source.height, tracks)
+        val directory = File(context.filesDir, "captures/$captureId")
+        check(directory.mkdirs()) { "无法创建拍照目录，请检查剩余空间" }
+        val source = frame.original
+        val tracks = frame.tracks
+        val hasReplacements = tracks.any { it.isReplaced }
         val original = File(directory, "original.png")
-        val instant = File(directory, "instant.png")
+        val instant = if (hasReplacements) File(directory, "instant.png") else original
         val editMask = File(directory, "edit-mask.png")
         val metadata = File(directory, "metadata.json")
         try {
             writePng(source, original)
-            writePng(rendered, instant)
-            writePng(mask, editMask)
-            if (tracks.filter { it.track.missedFrames == 0 }.all { it.track.observation.mask != null }) {
-                val instances = SnapshotCompositor.createInstanceMask(source.width, source.height, tracks)
-                try { writePng(instances, File(directory, "instances.png")) } finally { instances.recycle() }
+            if (hasReplacements) {
+                writePng(frame.display, instant)
+                writeTemporary(SnapshotCompositor.createEditMask(source.width, source.height, tracks), editMask)
+                if (tracks.filter { it.track.missedFrames == 0 }.all { it.track.observation.mask != null }) {
+                    writeTemporary(SnapshotCompositor.createInstanceMask(source.width, source.height, tracks),
+                        File(directory, "instances.png"))
+                }
             }
-            metadata.writeText(buildMetadata(captureId, source, tracks, frontCamera).toString(2))
-            return CaptureSnapshot(
-                captureId = captureId,
-                originalPath = original.absolutePath,
-                instantPath = instant.absolutePath,
-                maskPath = editMask.absolutePath,
-                metadataPath = metadata.absolutePath,
-                width = source.width,
-                height = source.height,
-                hasReplacements = tracks.any {
-                    it.track.state == TrackState.TRACKED && it.track.selectedCharacter != CharacterId.HUMAN
-                },
-                createdAtMs = System.currentTimeMillis(),
-            )
+            val createdAt = System.currentTimeMillis()
+            buildMetadata(captureId, source, tracks, frontCamera).apply {
+                put("createdAtMs", createdAt)
+                put("hasReplacements", hasReplacements)
+                metadata.writeText(toString())
+            }
+            return CaptureSnapshot(captureId, original.absolutePath, instant.absolutePath,
+                editMask.absolutePath, metadata.absolutePath, source.width, source.height,
+                hasReplacements, createdAt)
         } catch (error: Exception) {
             directory.deleteRecursively()
             throw error
-        } finally {
-            rendered.recycle()
-            mask.recycle()
         }
     }
 
@@ -73,47 +63,27 @@ class CaptureStore(private val context: Context) {
         require(UUID.fromString(captureId).toString() == captureId)
         val directory = File(context.filesDir, "captures/$captureId")
         val metadata = File(directory, "metadata.json")
-        val files = listOf("original.png", "instant.png", "edit-mask.png", "metadata.json").map { File(directory, it) }
-        require(files.all { it.isFile })
         val data = JSONObject(metadata.readText())
+        require(data.getString("captureId") == captureId)
         val people = data.getJSONArray("people")
-        CaptureSnapshot(captureId, files[0].absolutePath, files[1].absolutePath, files[2].absolutePath,
-            metadata.absolutePath, data.getInt("width"), data.getInt("height"),
+        val replaced = if (data.has("hasReplacements")) data.getBoolean("hasReplacements") else {
+            // 兼容旧版只记录人物选择的快照。
             (0 until people.length()).any {
-                people.getJSONObject(it).let { person ->
-                    person.optString("character") != "HUMAN" && person.optString("state") == "TRACKED"
-                }
-            }, metadata.lastModified())
+                val person = people.getJSONObject(it)
+                person.optString("character") != "HUMAN" && person.optString("state") == "TRACKED"
+            }
+        }
+        val original = File(directory, "original.png")
+        val instant = if (replaced) File(directory, "instant.png") else original
+        val mask = File(directory, "edit-mask.png")
+        require(original.length() > 0 && instant.length() > 0 && (!replaced || mask.length() > 0))
+        CaptureSnapshot(captureId, original.absolutePath, instant.absolutePath, mask.absolutePath,
+            metadata.absolutePath, data.getInt("width"), data.getInt("height"), replaced,
+            data.optLong("createdAtMs", metadata.lastModified()))
     }.getOrNull()
 
-    fun saveToGallery(path: String): Uri {
-        val source = BitmapFactory.decodeFile(path) ?: error("照片文件不可读取")
-        val name = "LuLuCamera_${System.currentTimeMillis()}.png"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LuLuCamera")
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val resolver = context.contentResolver
-        var uri: Uri? = null
-        try {
-            val inserted = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("无法创建相册文件")
-            uri = inserted
-            resolver.openOutputStream(inserted, "w")?.use { output ->
-                check(source.compress(Bitmap.CompressFormat.PNG, 100, output)) { "照片编码失败" }
-            } ?: error("无法写入相册")
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            check(resolver.update(inserted, values, null, null) == 1) { "照片未能发布到相册，请重试" }
-            return inserted
-        } catch (error: Exception) {
-            uri?.let { runCatching { resolver.delete(it, null, null) } }
-            throw error
-        } finally {
-            source.recycle()
-        }
+    private fun writeTemporary(bitmap: Bitmap, file: File) {
+        try { writePng(bitmap, file) } finally { bitmap.recycle() }
     }
 
     private fun writePng(bitmap: Bitmap, file: File) {
@@ -141,7 +111,7 @@ class CaptureStore(private val context: Context) {
                 put(JSONObject().apply {
                     put("trackId", track.trackId)
                     put("maskLabel", track.observation.sourceIndex + 1)
-                    put("character", track.selectedCharacter.name)
+                    put("character", if (tracked.isReplaced) track.selectedCharacter.name else CharacterId.HUMAN.name)
                     put("state", track.state.name)
                     put("confidence", track.observation.confidence.toDouble())
                     put("bounds", JSONArray(listOf(

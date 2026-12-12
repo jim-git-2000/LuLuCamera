@@ -4,50 +4,117 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import com.lulucamera.app.character.CharacterCatalog
-import com.lulucamera.app.character.CharacterPose
-import com.lulucamera.app.model.CharacterId
-import com.lulucamera.app.model.TrackState
-import com.lulucamera.app.ui.TrackedCharacter
-import kotlin.math.cos
-import kotlin.math.sin
+import com.lulucamera.app.model.PointN
+import kotlin.math.roundToInt
 
 object SnapshotCompositor {
-    fun render(source: Bitmap, tracks: List<TrackedCharacter>): Bitmap =
-        source.copy(Bitmap.Config.ARGB_8888, true).also { output ->
-            val canvas = Canvas(output)
-            tracks.forEach { tracked ->
-                if (tracked.track.state == TrackState.TRACKED &&
-                    tracked.track.selectedCharacter != CharacterId.HUMAN
-                ) {
-                    tracked.pose?.let { drawCharacter(canvas, tracked.track.selectedCharacter, it) }
+    /** 只在后台合成一次。快门保存已经显示的这张图，选择框由 UI 独立绘制。 */
+    fun render(source: Bitmap, tracks: List<TrackedCharacter>): Bitmap {
+        val actors = tracks.filter { it.isReplaced }
+        if (actors.isEmpty()) return source
+        val w = source.width
+        val h = source.height
+        val scale = minOf(1f, 224f / maxOf(w, h))
+        val mw = (w * scale).roundToInt().coerceAtLeast(1)
+        val mh = (h * scale).roundToInt().coerceAtLeast(1)
+        val labels = ByteArray(mw * mh)
+        val current = tracks.filter { it.track.missedFrames == 0 }
+        var hasBystanders = false
+        for (person in current) {
+            val observation = person.track.observation
+            val mask = observation.mask
+            val target = person.isReplaced
+            if (target && mask == null) continue
+            for (y in 0 until mh) {
+                val py = (y + .5f) / mh
+                for (x in 0 until mw) {
+                    val i = y * mw + x
+                    if (labels[i] == BackgroundFill.PROTECTED) continue
+                    val px = (x + .5f) / mw
+                    val hit = mask?.let {
+                        it.valueAt((px * it.width).toInt(), (py * it.height).toInt()) >= 96
+                    } ?: observation.bounds.contains(PointN(px, py))
+                    if (!hit) continue
+                    if (!target || labels[i] == BackgroundFill.TARGET) {
+                        hasBystanders = true
+                        labels[i] = BackgroundFill.PROTECTED
+                    } else {
+                        labels[i] = BackgroundFill.TARGET
+                    }
                 }
             }
         }
+
+        val layer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(layer)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val grid = Bitmap.createScaledBitmap(source, mw, mh, true)
+        val pixels = IntArray(mw * mh)
+        grid.getPixels(pixels, 0, mw, 0, 0, mw, mh)
+        if (grid !== source) grid.recycle()
+        val patch = BackgroundFill.patch(pixels, labels, mw, mh)
+        drawGrid(canvas, patch, mw, mh, rect, paint)
+        actors.sortedBy { it.track.observation.bounds.bottom }.forEach { person ->
+            val pose = requireNotNull(person.pose)
+            val sprite = checkNotNull(CharacterCatalog.sprite(person.track.selectedCharacter))
+            val height = pose.scale * h
+            val width = height * sprite.width / sprite.height
+            val x = pose.anchor.x * w
+            val y = pose.anchor.y * h
+            canvas.save()
+            canvas.rotate(pose.bodyTiltDegrees, x, y)
+            canvas.drawBitmap(sprite, null, RectF(x - width / 2, y - height / 2,
+                x + width / 2, y + height / 2), paint)
+            canvas.restore()
+        }
+        if (hasBystanders) {
+            for (i in pixels.indices) pixels[i] = if (labels[i] == BackgroundFill.PROTECTED) Color.BLACK else 0
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            paint.isFilterBitmap = false
+            drawGrid(canvas, pixels, mw, mh, rect, paint)
+        }
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+        canvas.drawBitmap(source, null, rect, paint)
+        return layer
+    }
+
+    private fun drawGrid(canvas: Canvas, pixels: IntArray, w: Int, h: Int, rect: RectF, paint: Paint) {
+        val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        try { canvas.drawBitmap(bitmap, null, rect, paint) } finally { bitmap.recycle() }
+    }
 
     fun createInstanceMask(width: Int, height: Int, tracks: List<TrackedCharacter>): Bitmap {
         val current = tracks.filter { it.track.missedFrames == 0 }
-        val pixels = IntArray(width * height) { offset ->
-            val point = com.lulucamera.app.model.PointN((offset % width + .5f) / width, (offset / width + .5f) / height)
-            var label = 0
-            current.forEach { person ->
-                if (person.track.observation.mask?.contains(point) == true) {
-                    label = if (label == 0) person.track.observation.sourceIndex + 1 else 255
+        val pixels = IntArray(width * height)
+        for (person in current) {
+            val observation = person.track.observation
+            val mask = observation.mask ?: continue
+            val label = observation.sourceIndex + 1
+            val color = Color.rgb(label, label, label)
+            for (y in 0 until height) {
+                val row = ((y + .5f) * mask.height / height).toInt()
+                for (x in 0 until width) {
+                    if (mask.valueAt(((x + .5f) * mask.width / width).toInt(), row) < 128) continue
+                    val i = y * width + x
+                    pixels[i] = if (pixels[i] == 0) color else Color.WHITE
                 }
             }
-            Color.rgb(label, label, label)
         }
+        for (i in pixels.indices) if (pixels[i] == 0) pixels[i] = Color.BLACK
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     fun createEditMask(width: Int, height: Int, tracks: List<TrackedCharacter>): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.BLACK)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        tracks.filter {
-            it.track.state == TrackState.TRACKED && it.track.selectedCharacter != CharacterId.HUMAN
-        }.forEach { tracked ->
+        tracks.filter { it.isReplaced }.forEach { tracked ->
             val bounds = tracked.track.observation.bounds
             val padX = bounds.width * 0.14f
             val padY = bounds.height * 0.10f
@@ -64,73 +131,5 @@ object SnapshotCompositor {
             )
         }
         return bitmap
-    }
-
-    fun drawCharacter(canvas: Canvas, character: CharacterId, pose: CharacterPose, imageWidth: Int = canvas.width, imageHeight: Int = canvas.height) {
-        CharacterCatalog.sprite(character)?.let { sprite ->
-            val h = (pose.scale * imageHeight).coerceAtLeast(80f)
-            val w = h * sprite.width / sprite.height
-            val x = pose.anchor.x * imageWidth
-            val y = pose.anchor.y * imageHeight
-            canvas.save()
-            canvas.rotate(pose.bodyTiltDegrees, x, y)
-            canvas.drawBitmap(sprite, null, RectF(x - w / 2, y - h * .65f, x + w / 2, y + h * .35f),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-            canvas.restore()
-            return
-        }
-        val height = (pose.scale * imageHeight).coerceAtLeast(80f)
-        val width = height * 0.72f
-        val x = pose.anchor.x * imageWidth
-        val y = pose.anchor.y * imageHeight
-        val bodyColor = CharacterCatalog.get(character).bodyColor
-        val muzzleColor = CharacterCatalog.get(character).muzzleColor
-        val outline = Color.rgb(59, 41, 30)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bodyColor }
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = outline
-            style = Paint.Style.STROKE
-            strokeWidth = (width * 0.035f).coerceAtLeast(3f)
-        }
-        canvas.save()
-        canvas.rotate(pose.bodyTiltDegrees, x, y - height * 0.32f)
-        val body = RectF(x - width / 2f, y - height * 0.66f, x + width / 2f, y + height * 0.06f)
-        canvas.drawRoundRect(body, width * 0.32f, width * 0.32f, fill)
-        canvas.drawRoundRect(body, width * 0.32f, width * 0.32f, stroke)
-        val headX = x + width * 0.27f
-        val headY = y - height * 0.48f
-        canvas.drawCircle(headX, headY, width * 0.25f, fill)
-        fill.color = muzzleColor
-        canvas.drawCircle(headX + width * 0.13f, headY + width * 0.05f, width * 0.12f, fill)
-        fill.color = outline
-        canvas.drawCircle(headX + width * 0.09f, headY - width * 0.04f, width * 0.022f, fill)
-        canvas.drawCircle(headX + width * 0.23f, headY + width * 0.04f, width * 0.026f, fill)
-        drawLimb(canvas, x - width * 0.22f, y - height * 0.30f, height * 0.36f, pose.leftFrontLegDegrees, bodyColor, outline, width)
-        drawLimb(canvas, x + width * 0.16f, y - height * 0.28f, height * 0.36f, pose.rightFrontLegDegrees, bodyColor, outline, width)
-        drawLimb(canvas, x - width * 0.20f, y - height * 0.04f, height * 0.29f, pose.leftHindLegDegrees, bodyColor, outline, width)
-        drawLimb(canvas, x + width * 0.19f, y - height * 0.04f, height * 0.29f, pose.rightHindLegDegrees, bodyColor, outline, width)
-        canvas.restore()
-    }
-
-    private fun drawLimb(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        length: Float,
-        angle: Float,
-        color: Int,
-        outline: Int,
-        bodyWidth: Float,
-    ) {
-        val radians = Math.toRadians(angle.toDouble())
-        val endX = x - sin(radians).toFloat() * length
-        val endY = y + cos(radians).toFloat() * length
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-        paint.color = outline
-        paint.strokeWidth = (bodyWidth * 0.12f).coerceAtLeast(10f) + 5f
-        canvas.drawLine(x, y, endX, endY, paint)
-        paint.color = color
-        paint.strokeWidth -= 5f
-        canvas.drawLine(x, y, endX, endY, paint)
     }
 }

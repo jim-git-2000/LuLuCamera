@@ -50,6 +50,14 @@ class PoseMapperTest {
         org.junit.Assert.assertEquals(0f, requireNotNull(mapper.map(1, reversed)).bodyTiltDegrees, .001f)
     }
 
+    @Test fun selfieWithoutHipsUsesVisibleSilhouette() {
+        val mask = com.lulucamera.app.model.RectN(.1f, .2f, .9f, 1f)
+        val mapped = requireNotNull(PoseMapper().map(1, PersonPose(emptyMap()), mask))
+        org.junit.Assert.assertEquals(.5f, mapped.anchor.x, .001f)
+        org.junit.Assert.assertEquals(.6f, mapped.anchor.y, .001f)
+        assertTrue(mapped.scale in .8f..1f)
+    }
+
     private fun basePose(vararg overrides: Pair<Joint, Keypoint>): PersonPose {
         val values = mutableMapOf(
             Joint.NOSE to point(0.5f, 0.12f),

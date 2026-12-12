@@ -1,7 +1,7 @@
 {
-  "version": "unconfigured-v1",
+  "version": "lulu-v2",
   "characters": [
-    {"id": "LULU_A", "name": "噜噜 A", "prompt": "", "referenceImage": null, "glb": null},
-    {"id": "LULU_B", "name": "噜噜 B", "prompt": "", "referenceImage": null, "glb": null}
+    {"id": "LULU_A", "name": "噜噜 A", "prompt": "a full body golden yellow plush capybara mascot with a wide orange muzzle, tiny orange fruit on its head, brown shorts and a green crossbody strap with a white chick bag", "referenceImage": null, "glb": null},
+    {"id": "LULU_B", "name": "噜噜 B", "prompt": "a full body golden yellow plush capybara mascot with a wide orange muzzle, frilly white bonnet with green sprout, pink puff sleeve romper and white collar", "referenceImage": null, "glb": null}
   ]
 }

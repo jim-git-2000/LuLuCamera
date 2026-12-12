@@ -8,6 +8,7 @@
         android:name=".LuLuApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
+        android:icon="@drawable/ic_lulu"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true"
         android:theme="@style/Theme.LuLuCamera">
