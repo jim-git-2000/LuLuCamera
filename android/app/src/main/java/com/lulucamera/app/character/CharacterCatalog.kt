@@ -8,7 +8,8 @@ import java.security.MessageDigest
 
 /** 只有两张正式角色图都能解码才允许替换，不把占位图保存到用户相册。 */
 object CharacterCatalog {
-    @Volatile private var sprites = emptyMap<CharacterId, Bitmap>()
+    private data class Art(val bitmap: Bitmap, val rig: SpriteRig)
+    @Volatile private var sprites = emptyMap<CharacterId, Art>()
     @Volatile var version = "unavailable"
         private set
 
@@ -17,7 +18,7 @@ object CharacterCatalog {
         if (sprites.isNotEmpty()) return
         val digest = MessageDigest.getInstance("SHA-256")
         val files = mapOf(CharacterId.LULU_A to "lulu_a.png", CharacterId.LULU_B to "lulu_b.png")
-        val decoded = files.mapValues { (_, name) ->
+        val decoded = files.mapValues { (id, name) ->
             val bytes = context.assets.open("characters/$name").use { it.readBytes() }
             digest.update(bytes)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -31,7 +32,8 @@ object CharacterCatalog {
             while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 1536) {
                 options.inSampleSize *= 2
             }
-            prepareSprite(checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)))
+            val bitmap = prepareSprite(checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)))
+            Art(bitmap, SpriteRig(id, bitmap))
         }
         version = "png-" + digest.digest().take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
         sprites = decoded
@@ -78,5 +80,6 @@ object CharacterCatalog {
         return trimmed
     }
 
-    fun sprite(id: CharacterId): Bitmap? = sprites[id]
+    fun sprite(id: CharacterId): Bitmap? = sprites[id]?.bitmap
+    internal fun rig(id: CharacterId) = checkNotNull(sprites[id]).rig
 }

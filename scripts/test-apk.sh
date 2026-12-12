@@ -10,6 +10,12 @@ adb install -r "$apk"
 adb install -r -t "$test_apk"
 adb shell pm grant "$app" android.permission.CAMERA
 adb shell am instrument -w -e preparePreview yes "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee instrumentation.log
+# 即使后续断言失败，也保留模拟样张供检查。只读取新装测试程序生成的白名单文件。
+for sample in wave-a wave-b waist close hardware; do
+  if adb shell run-as "$app" test -f "files/$sample.png"; then
+    adb exec-out run-as "$app" cat "files/$sample.png" > "$sample.png"
+  fi
+done
 grep -Eq 'OK \([1-9][0-9]* tests?\)' instrumentation.log || { cat instrumentation.log; exit 1; }
 adb shell am start -W -n "$app/com.lulucamera.app.MainActivity" | tee launch.log
 grep -q 'Status: ok' launch.log

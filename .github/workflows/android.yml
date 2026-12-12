@@ -114,6 +114,11 @@ jobs:
             crash.log
             example.png
             example-both.png
+            wave-a.png
+            wave-b.png
+            waist.png
+            close.png
+            hardware.png
             preview.png
             camera.png
           if-no-files-found: ignore

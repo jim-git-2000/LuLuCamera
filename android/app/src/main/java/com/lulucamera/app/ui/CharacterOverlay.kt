@@ -19,7 +19,8 @@ import com.lulucamera.app.model.TrackState
 
 @Composable
 fun CharacterOverlay(state: CameraUiState, modifier: Modifier = Modifier, onTap: (PointN) -> Unit) {
-    val frame = state.frame?.display ?: return
+    val camera = state.frame ?: return
+    val frame = camera.original
     Canvas(modifier.pointerInput(frame.width, frame.height) {
         detectTapGestures { offset ->
             val transform = FrameTransform(FrameGeometry(frame.width, frame.height,
@@ -30,7 +31,7 @@ fun CharacterOverlay(state: CameraUiState, modifier: Modifier = Modifier, onTap:
         val transform = FrameTransform(FrameGeometry(frame.width, frame.height, size.width, size.height))
         val origin = transform.toView(PointN(0f, 0f))
         val end = transform.toView(PointN(1f, 1f))
-        drawContext.canvas.nativeCanvas.drawBitmap(frame, null, RectF(origin.x, origin.y, end.x, end.y), null)
+        camera.drawPreview(drawContext.canvas.nativeCanvas, RectF(origin.x, origin.y, end.x, end.y))
         state.tracks.firstOrNull { it.track.trackId == state.selectedTrackId && it.track.state == TrackState.TRACKED }?.let {
             val bounds = transform.toView(it.track.observation.bounds)
             drawRoundRect(Color(0xFFFFD18C), Offset(bounds.left, bounds.top), Size(bounds.width, bounds.height),

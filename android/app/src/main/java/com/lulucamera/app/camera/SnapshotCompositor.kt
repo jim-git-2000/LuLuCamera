@@ -6,19 +6,51 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import com.lulucamera.app.character.CharacterCatalog
-import com.lulucamera.app.model.Joint
 import com.lulucamera.app.model.PointN
 import kotlin.math.roundToInt
 
 object SnapshotCompositor {
-    /** 只在后台合成一次。快门保存已经显示的这张图，选择框由 UI 独立绘制。 */
-    fun render(source: Bitmap, tracks: List<TrackedCharacter>): Bitmap {
-        val actors = tracks.filter { it.isReplaced }
-        if (actors.isEmpty()) return source
+    /** 分析线程准备小尺寸补色纹理。预览与相册导出复用同一帧的绘制参数。 */
+    internal class Scene(
+        val source: Bitmap,
+        private val actors: List<TrackedCharacter>,
+        private val patch: Bitmap? = null,
+        private val protection: Bitmap? = null,
+    ) {
+        private val rect = RectF(0f, 0f, source.width.toFloat(), source.height.toFloat())
+
+        fun draw(canvas: Canvas) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(source, null, rect, paint)
+            if (patch == null) return
+            // 只有旁人保护需要离屏图层。不能在宿主画布上直接清除取景画面。
+            val layer = if (protection != null) canvas.saveLayer(rect, null) else null
+            canvas.drawBitmap(patch, null, rect, paint)
+            for (person in actors) {
+                CharacterCatalog.rig(person.track.selectedCharacter).draw(canvas, paint,
+                    requireNotNull(person.pose), source.width, source.height)
+            }
+            if (layer != null) {
+                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                paint.isFilterBitmap = false
+                canvas.drawBitmap(requireNotNull(protection), null, rect, paint)
+                canvas.restoreToCount(layer)
+            }
+        }
+
+        fun render(): Bitmap {
+            if (patch == null) return source
+            val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+            draw(Canvas(result))
+            return result
+        }
+    }
+
+    internal fun prepare(source: Bitmap, tracks: List<TrackedCharacter>): Scene {
+        val actors = tracks.filter { it.isReplaced }.sortedBy { it.pose?.bottom }
+        if (actors.isEmpty()) return Scene(source, actors)
         val w = source.width
         val h = source.height
         val scale = minOf(1f, 224f / maxOf(w, h))
@@ -52,55 +84,17 @@ object SnapshotCompositor {
             }
         }
 
-        val layer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(layer)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val grid = Bitmap.createScaledBitmap(source, mw, mh, true)
         val pixels = IntArray(mw * mh)
         grid.getPixels(pixels, 0, mw, 0, 0, mw, mh)
         if (grid !== source) grid.recycle()
-        val patch = BackgroundFill.patch(pixels, labels, mw, mh)
-        drawGrid(canvas, patch, mw, mh, rect, paint)
-        actors.sortedBy { it.track.observation.bounds.bottom }.forEach { person ->
-            val pose = requireNotNull(person.pose)
-            val sprite = checkNotNull(CharacterCatalog.sprite(person.track.selectedCharacter))
-            val height = pose.scale * h
-            val width = height * sprite.width / sprite.height
-            val x = pose.anchor.x * w
-            val y = pose.anchor.y * h
-            canvas.save()
-            canvas.rotate(pose.bodyTiltDegrees, x, y)
-            // 只在全身入镜时绘制脚底的柔和接触阴影，避免半身自拍出现悬浮阴影。
-            val joints = person.track.observation.pose
-            if (y + height / 2 < h && joints.reliablePoint(Joint.LEFT_ANKLE) != null &&
-                joints.reliablePoint(Joint.RIGHT_ANKLE) != null) {
-                canvas.save()
-                canvas.translate(x, y + height * .496f)
-                canvas.scale(width * .44f, height * .028f)
-                paint.shader = RadialGradient(0f, 0f, 1f, 0x61000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-                canvas.drawCircle(0f, 0f, 1f, paint)
-                paint.shader = null
-                canvas.restore()
-            }
-            canvas.drawBitmap(sprite, null, RectF(x - width / 2, y - height / 2,
-                x + width / 2, y + height / 2), paint)
-            canvas.restore()
-        }
-        if (hasBystanders) {
+        val patch = Bitmap.createBitmap(BackgroundFill.patch(pixels, labels, mw, mh),
+            mw, mh, Bitmap.Config.ARGB_8888)
+        val protection = if (hasBystanders) {
             for (i in pixels.indices) pixels[i] = if (labels[i] == BackgroundFill.PROTECTED) Color.BLACK else 0
-            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            paint.isFilterBitmap = false
-            drawGrid(canvas, pixels, mw, mh, rect, paint)
-        }
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
-        canvas.drawBitmap(source, null, rect, paint)
-        return layer
-    }
-
-    private fun drawGrid(canvas: Canvas, pixels: IntArray, w: Int, h: Int, rect: RectF, paint: Paint) {
-        val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-        try { canvas.drawBitmap(bitmap, null, rect, paint) } finally { bitmap.recycle() }
+            Bitmap.createBitmap(pixels, mw, mh, Bitmap.Config.ARGB_8888)
+        } else null
+        return Scene(source, actors, patch, protection)
     }
 
     fun createInstanceMask(width: Int, height: Int, tracks: List<TrackedCharacter>): Bitmap {

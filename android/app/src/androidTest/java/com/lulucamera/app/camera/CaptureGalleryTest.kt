@@ -60,11 +60,12 @@ class CaptureGalleryTest {
             sprite.getPixels(foot, 0, sprite.width, 0, sprite.height - 4, sprite.width, 1)
             assertTrue("角色脚底留白过多", foot.any { Color.alpha(it) >= 24 })
             val tracks = listOf(person(0, character, 6, 11), bystander)
-            val display = SnapshotCompositor.render(bitmap, tracks)
+            val frame = CameraFrame(bitmap, tracks, 1)
+            val display = frame.display
             assertEquals(Color.BLUE, bitmap.getPixel(90, 160))
             assertNotEquals(Color.BLUE, display.getPixel(90, 160))
             assertEquals(Color.BLUE, display.getPixel(140, 160))
-            val snapshot = store.create(CameraFrame(bitmap, display, tracks, 1), true)
+            val snapshot = store.create(frame, true)
             var uris = emptyList<Uri>()
             try {
                 assertEquals(snapshot, store.restore(snapshot.captureId))
@@ -88,7 +89,7 @@ class CaptureGalleryTest {
                 display.recycle()
             }
         }
-        val original = store.create(CameraFrame(bitmap, bitmap, emptyList(), 2), false)
+        val original = store.create(CameraFrame(bitmap, emptyList(), 2), false)
         try {
             val restored = requireNotNull(store.restore(original.captureId))
             assertFalse(restored.hasReplacements)

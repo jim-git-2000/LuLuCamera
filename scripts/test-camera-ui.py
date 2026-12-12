@@ -73,6 +73,12 @@ def main():
     both = adb("exec-out", "run-as", APP, "cat", "files/example-both.png")
     assert both.startswith(b"\x89PNG") and both != Path("example.png").read_bytes()
     Path("example-both.png").write_bytes(both)
+    for name in ("wave-a", "wave-b", "waist", "close", "hardware"):
+        photo = Path(name + ".png").read_bytes()
+        assert photo.startswith(b"\x89PNG")
+    gpu = adb("exec-out", "run-as", APP, "cat", "files/gpu.txt").decode()
+    assert gpu.startswith("mean_absolute_channel_error=")
+    print(gpu)
     tap("重拍")
     wait_for("拍照")
     # 两个镜头均须完成模型推理，排除仅显示原图的降级模式。

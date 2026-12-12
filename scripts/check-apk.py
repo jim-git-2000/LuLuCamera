@@ -14,7 +14,7 @@ def verify(path: Path, root: Path) -> None:
     with ZipFile(path) as apk:
         names = apk.namelist()
         actual = sorted(name for name in names if name.startswith("assets/characters/") and not name.endswith("/"))
-        if any(n.endswith("/two_adults.png") for n in names):
+        if any(n.endswith(("/two_adults.png", "/waving_adult.png")) for n in names):
             raise ValueError("测试样片不得进入安装包")
         if actual != sorted(sprites):
             raise ValueError(f"APK 角色文件不符合白名单：{actual}")
