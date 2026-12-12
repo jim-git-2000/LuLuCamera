@@ -14,13 +14,14 @@ data class TrackedCharacter(val track: PersonTrack, val pose: CharacterPose?) {
 }
 
 /** 从识别到保存只传递这一组不可变引用。无替换时两张图共享同一 Bitmap。 */
-class CameraFrame(
+class CameraFrame internal constructor(
     val original: Bitmap,
     val tracks: List<TrackedCharacter>,
     val timestampMs: Long,
     val recognitionReady: Boolean = true,
+    buffers: SnapshotCompositor.Buffers = SnapshotCompositor.Buffers(),
 ) {
-    private val scene = SnapshotCompositor.prepare(original, tracks)
+    private val scene = SnapshotCompositor.prepare(original, tracks, buffers)
     // 只在快门冻结后或仪器测试时生成全尺寸位图，不从 GPU 回读预览。
     val display: Bitmap by lazy { scene.render() }
 

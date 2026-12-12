@@ -43,11 +43,14 @@ class PoseLandmarkerEngine(context: Context, delegate: Delegate = Delegate.CPU, 
         val timestamp = maxOf(start, lastTimestamp + 1).also { lastTimestamp = it }
         val frameId = ++frameCounter
         try {
-            // 对归一化坐标等比缩小推理输入。快门仍使用相机交付的完整同帧图。
+            // 分割结果的 float 行需要连续，任意裁剪宽度可能让 native 输出带有行尾填充。
+            // 只对推理副本做行对齐，归一化坐标和快门原始像素尺寸保持不变。
             val scale = minOf(1f, 640f / maxOf(oriented.width, oriented.height))
-            val inputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(oriented,
-                (oriented.width * scale).roundToInt(), (oriented.height * scale).roundToInt(), true)
-            else oriented.copy(Bitmap.Config.ARGB_8888, false)
+            val inputWidth = (oriented.width * scale / 16f).roundToInt().coerceIn(1, 40) * 16
+            val inputHeight = (oriented.height * scale).roundToInt().coerceAtLeast(1)
+            val inputBitmap = if (inputWidth == oriented.width && inputHeight == oriented.height)
+                oriented.copy(Bitmap.Config.ARGB_8888, false)
+            else Bitmap.createScaledBitmap(oriented, inputWidth, inputHeight, true)
             BitmapImageBuilder(inputBitmap).build().use { input ->
                 val result = landmarker.detectForVideo(input, timestamp)
                 val masks = result.segmentationMasks().orElse(emptyList())

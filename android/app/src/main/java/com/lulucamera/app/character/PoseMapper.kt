@@ -156,9 +156,11 @@ class PoseMapper(private val smoothing: Float = .4f) {
                 val dx = (shoulder.x - target.x) * aspect * direction
                 val dy = target.y - shoulder.y
                 // 腕抬过肩膀时短臂向外举起。自然垂臂保留原素材的弧度。
-                val angle = if (dy < 0 || (wrist != null && wrist.y < shoulder.y && elbow != null &&
-                        elbow.y < shoulder.y + shoulderWidth * .32f)) {
-                    maxOf(109f, degrees(dx.coerceAtLeast(.01f), dy))
+                val raised = if (wrist == null) 0f else
+                    ((shoulder.y - wrist.y) / shoulderWidth.coerceAtLeast(.08f)).coerceIn(0f, 1f)
+                val angle = if (dy < 0 || (raised > 0 && elbow != null &&
+                        elbow.y < shoulder.y + shoulderWidth * .50f)) {
+                    maxOf(90f + 62f * raised, degrees(dx.coerceAtLeast(.01f), dy))
                 } else degrees(dx, dy)
                 if (hypot(dx, dy) < .015f) 0f else (angle - 18f).coerceIn(0f, 128f) * direction
             } else 0f

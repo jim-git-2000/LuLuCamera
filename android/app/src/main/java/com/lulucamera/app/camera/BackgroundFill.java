@@ -10,6 +10,7 @@ public final class BackgroundFill {
     private static final byte MARGIN = 3;
     private static final byte OUTER_MARGIN = 4;
     private static final byte FEATHER = 5;
+    private static final byte INNER = 6;
 
     private BackgroundFill() {}
 
@@ -17,18 +18,49 @@ public final class BackgroundFill {
         if (width <= 0 || height <= 0 || colors.length != width * height || labels.length != colors.length)
             throw new IllegalArgumentException("Invalid mask dimensions");
         byte[] mask = labels.clone();
-        // 分割会漏掉几缕头发或鞋底。前两圈覆盖漏边，第三圈与原图渐变过渡。
-        // 只从上一圈向空白扩展，不能跨过已标记的旁人。
-        expand(mask, width, height, TARGET, MARGIN);
+        // 大图额外留一格，隔离头发和鞋底的杂色。扩边区在纹理阶段按原图像素筛选。
+        if (Math.max(width, height) >= 192) {
+            expand(mask, width, height, TARGET, INNER);
+            expand(mask, width, height, INNER, MARGIN);
+        } else expand(mask, width, height, TARGET, MARGIN);
         expand(mask, width, height, MARGIN, OUTER_MARGIN);
         expand(mask, width, height, OUTER_MARGIN, FEATHER);
+        int[] samples = colors;
+        if (Math.max(width, height) >= 96) {
+            // 单个边缘采样点的噪声会沿整条扫描线放大成条纹，只在补色边界做稳健取样。
+            samples = colors.clone();
+            for (int i = 0; i < mask.length; i++) {
+                if (mask[i] != 0) continue;
+                int x = i % width, y = i / width;
+                if ((x > 0 && mask[i - 1] != 0) || (x + 1 < width && mask[i + 1] != 0) ||
+                        (y > 0 && mask[i - width] != 0) || (y + 1 < height && mask[i + width] != 0)) {
+                    samples[i] = sample(colors, mask, width, height, x, y);
+                }
+            }
+        }
         int[] patch = new int[colors.length];
         int[] costs = new int[colors.length];
         for (int y = 0; y < height; y++)
-            scan(colors, mask, y * width, 1, width, patch, costs);
+            scan(samples, mask, y * width, 1, width, patch, costs);
         for (int x = 0; x < width; x++)
-            scan(colors, mask, x, width, height, patch, costs);
+            scan(samples, mask, x, width, height, patch, costs);
         return patch;
+    }
+
+    private static int sample(int[] colors, byte[] mask, int w, int h, int x, int y) {
+        int r = 0, g = 0, b = 0, count = 0;
+        int center = colors[y * w + x];
+        for (int j = Math.max(0, y - 2); j <= Math.min(h - 1, y + 2); j++) {
+            for (int i = Math.max(0, x - 2); i <= Math.min(w - 1, x + 2); i++) {
+                int p = j * w + i;
+                if (mask[p] != 0 || contrast(colors[p], center) > 30) continue;
+                r += colors[p] >> 16 & 255;
+                g += colors[p] >> 8 & 255;
+                b += colors[p] & 255;
+                count++;
+            }
+        }
+        return ((r / count) << 16) | ((g / count) << 8) | (b / count);
     }
 
     private static void expand(byte[] mask, int width, int height, byte seed, byte ring) {

@@ -89,6 +89,8 @@ class PortraitRenderTest {
         val close = Bitmap.createBitmap(adults, 762, 5, 337, 369)
         val portrait = frame(close, detect(close), CharacterId.LULU_B)
         export("close", portrait.display)
+        assertEquals(599, waist.original.width)
+        assertEquals(337, portrait.display.width)
         val a = requireNotNull(waist.tracks.single().pose)
         val b = requireNotNull(portrait.tracks.single().pose)
         assertTrue("未识别腰部裁切 $a", a.visibleFraction < .86f)

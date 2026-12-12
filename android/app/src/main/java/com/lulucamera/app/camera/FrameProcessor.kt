@@ -36,6 +36,7 @@ class FrameProcessor(
     init {
         scope.launch {
             val mapper = PoseMapper()
+            val buffers = SnapshotCompositor.Buffers()
             for (request in queue) {
                 if (request.revision != revision) continue
                 try {
@@ -50,7 +51,7 @@ class FrameProcessor(
                             } else null
                             TrackedCharacter(track, pose)
                         }
-                        CameraFrame(result.frameBitmap, tracks, result.timestampMs, result.frameId > 0)
+                        CameraFrame(result.frameBitmap, tracks, result.timestampMs, result.frameId > 0, buffers)
                     }
                     if (request.revision == revision) {
                         val now = SystemClock.uptimeMillis()

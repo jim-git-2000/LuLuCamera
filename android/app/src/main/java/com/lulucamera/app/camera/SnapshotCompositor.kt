@@ -48,12 +48,32 @@ object SnapshotCompositor {
         }
     }
 
-    internal fun prepare(source: Bitmap, tracks: List<TrackedCharacter>): Scene {
+    // 同一条后台处理队列顺序复用。生成的纹理会复制像素，后续帧不会改到旧画面。
+    internal class Buffers {
+        private var sourcePixels = IntArray(0)
+        private var result = IntArray(0)
+        fun texture(source: Bitmap, labels: ByteArray, patch: IntArray, mw: Int, mh: Int): Bitmap {
+            val ratio = minOf(1f, 1440f / maxOf(source.width, source.height))
+            val w = (source.width * ratio).roundToInt().coerceAtLeast(mw)
+            val h = (source.height * ratio).roundToInt().coerceAtLeast(mh)
+            if (sourcePixels.size < w * h) {
+                sourcePixels = IntArray(w * h)
+                result = IntArray(w * h)
+            }
+            val image = Bitmap.createScaledBitmap(source, w, h, true)
+            image.getPixels(sourcePixels, 0, w, 0, 0, w, h)
+            if (image !== source) image.recycle()
+            BackgroundTexture.restore(sourcePixels, result, w, h, labels, patch, mw, mh)
+            return Bitmap.createBitmap(result, w, h, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    internal fun prepare(source: Bitmap, tracks: List<TrackedCharacter>, buffers: Buffers): Scene {
         val actors = tracks.filter { it.isReplaced }.sortedBy { it.pose?.bottom }
         if (actors.isEmpty()) return Scene(source, actors)
         val w = source.width
         val h = source.height
-        val scale = minOf(1f, 224f / maxOf(w, h))
+        val scale = minOf(1f, 256f / maxOf(w, h))
         val mw = (w * scale).roundToInt().coerceAtLeast(1)
         val mh = (h * scale).roundToInt().coerceAtLeast(1)
         val labels = ByteArray(mw * mh)
@@ -88,8 +108,7 @@ object SnapshotCompositor {
         val pixels = IntArray(mw * mh)
         grid.getPixels(pixels, 0, mw, 0, 0, mw, mh)
         if (grid !== source) grid.recycle()
-        val patch = Bitmap.createBitmap(BackgroundFill.patch(pixels, labels, mw, mh),
-            mw, mh, Bitmap.Config.ARGB_8888)
+        val patch = buffers.texture(source, labels, BackgroundFill.patch(pixels, labels, mw, mh), mw, mh)
         val protection = if (hasBystanders) {
             for (i in pixels.indices) pixels[i] = if (labels[i] == BackgroundFill.PROTECTED) Color.BLACK else 0
             Bitmap.createBitmap(pixels, mw, mh, Bitmap.Config.ARGB_8888)

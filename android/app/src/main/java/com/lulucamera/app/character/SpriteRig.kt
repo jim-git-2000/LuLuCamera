@@ -59,9 +59,9 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
     }
     private val torso = part(sprite, RectF(192f, neck - 52f, 860f, foot + 43f)) {
         if (bonnet) {
-            moveTo(304f, 777f)
-            quadTo(528f, 845f, 746f, 774f)
-            cubicTo(700f, 842f, 715f, 917f, 760f, 1004f)
+            moveTo(292f, 776f)
+            quadTo(528f, 784f, 751f, 774f)
+            cubicTo(712f, 842f, 728f, 917f, 765f, 1004f)
             lineTo(784f, 1069f)
             lineTo(829f, 1102f)
             lineTo(849f, 1194f)
@@ -71,21 +71,21 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
             lineTo(203f, 1122f)
             lineTo(239f, 1084f)
             quadTo(286f, 1065f, 293f, 984f)
-            cubicTo(335f, 915f, 356f, 825f, 304f, 777f)
+            cubicTo(327f, 915f, 346f, 825f, 292f, 776f)
         } else {
-            moveTo(287f, 735f)
-            quadTo(538f, 828f, 776f, 735f)
-            cubicTo(738f, 819f, 770f, 899f, 805f, 1009f)
-            lineTo(821f, 1022f)
+            moveTo(278f, 735f)
+            quadTo(538f, 757f, 786f, 735f)
+            cubicTo(754f, 819f, 785f, 899f, 810f, 1009f)
+            lineTo(827f, 1022f)
             lineTo(852f, 1070f)
             lineTo(837f, 1225f)
             lineTo(793f, 1261f)
             quadTo(650f, 1282f, 520f, 1266f)
             quadTo(345f, 1279f, 249f, 1258f)
             lineTo(213f, 1196f)
-            lineTo(215f, 1016f)
-            quadTo(226f, 985f, 255f, 980f)
-            cubicTo(290f, 890f, 329f, 790f, 287f, 735f)
+            lineTo(222f, 1010f)
+            quadTo(230f, 988f, 258f, 984f)
+            cubicTo(286f, 890f, 319f, 790f, 278f, 735f)
         }
     }
     // A 左手被小鸟包局部遮住，复用镜像的完整右臂。B 保留两侧不同的袖边。
@@ -101,8 +101,8 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
             moveTo(782f, 740f)
             lineTo(917f, 775f)
             lineTo(917f, 1040f)
-            lineTo(843f, 1037f)
-            quadTo(809f, 1018f, 804f, 990f)
+            lineTo(846f, 1037f)
+            quadTo(816f, 1018f, 804f, 990f)
             cubicTo(792f, 918f, 726f, 798f, 782f, 740f)
         }
     }
@@ -125,11 +125,16 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
     fun draw(canvas: Canvas, paint: Paint, pose: CharacterPose, w: Int, h: Int) {
         val height = pose.scale * h
         val top = pose.top * h
-        val x = pose.centerX * w
         val naturalWidth = height * bounds.width() / bounds.height()
         val closeUp = ((.75f - pose.visibleFraction) / .20f).coerceIn(0f, 1f)
         // 竖屏自拍时给脸颊留出空间。缩短头部后由衣服补齐高度，脚仍在画外。
-        val width = min(naturalWidth * pose.widthFactor, w * (1.025f + .22f * closeUp))
+        val waving = (maxOf(abs(pose.left.armDegrees), abs(pose.right.armDegrees)) / 90f).coerceIn(0f, 1f)
+        val width = min(naturalWidth * pose.widthFactor, w * (.98f + .25f * closeUp - .16f * waving))
+        // 中间入镜时为头饰、脸颊和举起的手预留空间。靠边入镜时仍保留镜头的自然裁切。
+        val x = if (pose.centerX in .32f..0.68f) {
+            val margin = min(w * .5f, width * .516f)
+            (pose.centerX * w).coerceIn(margin, w - margin)
+        } else pose.centerX * w
         val sx = width / bounds.width()
         val sy = height / bounds.height()
         val headScale = min(sy, maxOf(sy * .72f, sx * 1.09f))
@@ -160,7 +165,8 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
         torso.draw(canvas, paint)
         canvas.restore()
 
-        canvas.translate(width * pose.headOffset, 0f)
+        // 歪头时沿着倾斜方向下沉，覆盖颈部接缝。
+        canvas.translate(width * pose.headOffset, height * abs(pose.headTiltDegrees) * .0015f)
         canvas.scale(sx, headScale)
         canvas.translate(-center, -neck)
         canvas.rotate(pose.headTiltDegrees, center, neck - bounds.height() * .19f)
@@ -169,7 +175,7 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
     }
 
     private fun drawArm(canvas: Canvas, paint: Paint, motion: SidePose, left: Boolean) {
-        val pivot = if (bonnet) { if (left) 282f else 778f } else { if (left) 254f else 806f }
+        val pivot = if (bonnet) { if (left) 294f else 767f } else { if (left) 277f else 783f }
         val reach = (abs(motion.armDegrees) / 90f).coerceAtMost(1f)
         canvas.save()
         canvas.rotate(motion.armDegrees, pivot, shoulder)
