@@ -1,6 +1,6 @@
 # 噜噜角色资产契约
 
-用户已确认本轮采用 PNG 图片版，直接遵循 [PNG 素材入口](../assets/characters/README.md)。实时 PNG 整体跟随与拍后生成可独立交付。以下骨架契约保留给后续 3D 版，不要求现在提供 GLB。
+用户已确认本轮采用 PNG 图片版，直接遵循 [PNG 素材入口](../assets/characters/README.md)。实时 PNG 分层跟随与拍后生成可独立交付。以下骨架契约保留给后续 3D 版，不要求现在提供 GLB。
 
 后续 3D 版的正式噜噜 A/B 使用相同骨架、静止姿态、坐标轴与单位。运行文件放在 `android/app/src/main/assets/models/characters/`，美术源文件放在 `assets/characters/` 并记录授权信息。
 
@@ -36,4 +36,4 @@ characters.json
 
 ## 当前 PNG 素材
 
-两款形象和来源见 [角色图片](../assets/characters/README.md)。Android 只打包两张运行 PNG，加载失败时保留原图拍摄。服务端 `characters.json` 提供对应提示词，默认使用同名 PNG 作为参考图。
+两款形象和来源见 [角色图片](../assets/characters/README.md)。更换原画后需核对 `SpriteRig.kt` 的原图坐标、裁剪框、颈线和肩胯位置，并复测歪头、举手与半身截图。Android 只打包两张运行 PNG，加载失败时保留原图拍摄。服务端 `characters.json` 提供对应提示词，默认使用同名 PNG 作为参考图。

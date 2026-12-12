@@ -14,6 +14,7 @@ data class SidePose(
     val armDegrees: Float = 0f,
     val legDegrees: Float = 0f,
     val footLift: Float = 0f,
+    val elbowBend: Float = 0f,
 )
 
 data class CharacterPose(
@@ -143,6 +144,7 @@ class PoseMapper(private val smoothing: Float = .4f) {
         ): SidePose {
             val elbow = point(elbowId)
             val wrist = point(wristId)
+            var bend = 0f
             val arm = if (shoulder != null && (elbow != null || wrist != null)) {
                 val target = when {
                     elbow == null -> requireNotNull(wrist)
@@ -162,7 +164,16 @@ class PoseMapper(private val smoothing: Float = .4f) {
                         elbow.y < shoulder.y + shoulderWidth * .50f)) {
                     maxOf(90f + 62f * raised, degrees(dx.coerceAtLeast(.01f), dy))
                 } else degrees(dx, dy)
-                if (hypot(dx, dy) < .015f) 0f else (angle - 18f).coerceIn(0f, 128f) * direction
+                // 掌心高过肘部且上臂向外伸时，让前臂向上弯，直臂上举时不额外弯曲。
+                if (wrist != null && elbow != null && wrist.y < elbow.y && raised > 0f) {
+                    val upper = degrees((shoulder.x - elbow.x) * aspect * direction, elbow.y - shoulder.y)
+                    val lower = degrees(abs(wrist.x - elbow.x) * aspect, wrist.y - elbow.y)
+                    if (upper > 15f) {
+                        bend = (lower - upper).coerceIn(0f, 58f) * (raised * 5f).coerceAtMost(1f) * direction
+                    }
+                }
+                if (hypot(dx, dy) < .015f) 0f else
+                    (angle - 18f - abs(bend) * .13f).coerceIn(0f, 128f) * direction
             } else 0f
             val foot = ankle ?: point(kneeId)
             val leg = if (hip != null && foot != null && foot.y > hip.y)
@@ -171,7 +182,7 @@ class PoseMapper(private val smoothing: Float = .4f) {
             val lift = if (hip != null && ankle != null && otherAnkle != null)
                 ((otherAnkle.y - ankle.y) / (otherAnkle.y - hip.y).coerceAtLeast(.08f) - .045f)
                     .coerceIn(0f, .55f) else 0f
-            return SidePose(arm, leg, lift)
+            return SidePose(arm, leg, lift, bend)
         }
 
         private fun midpoint(a: PointN?, b: PointN?) = if (a == null || b == null) null
@@ -192,7 +203,7 @@ class PoseMapper(private val smoothing: Float = .4f) {
             abs(old.centerX - new.centerX) > .2f) return new
         fun mix(a: Float, b: Float) = a + (b - a) * smoothing
         fun side(a: SidePose, b: SidePose) = SidePose(mix(a.armDegrees, b.armDegrees),
-            mix(a.legDegrees, b.legDegrees), mix(a.footLift, b.footLift))
+            mix(a.legDegrees, b.legDegrees), mix(a.footLift, b.footLift), mix(a.elbowBend, b.elbowBend))
         return new.copy(centerX = mix(old.centerX, new.centerX),
             top = mix(old.top, new.top), bottom = mix(old.bottom, new.bottom),
             visibleFraction = mix(old.visibleFraction, new.visibleFraction),

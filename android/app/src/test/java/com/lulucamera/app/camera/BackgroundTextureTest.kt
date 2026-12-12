@@ -23,6 +23,12 @@ class BackgroundTextureTest {
         assertTrue(patch[30 * side + 22] != 0)
         assertEquals(0, result[120 * w + 90])
         assertEquals(0, result[0])
+        // 一条深色发丝和两侧的半透明过渡像素必须一起清除。
+        source[120 * w + 89] = 0xff212121.toInt()
+        source[120 * w + 90] = 0xff777777.toInt()
+        BackgroundTexture.restore(source, result, w, w, labels, patch, side, side)
+        assertEquals(255, result[120 * w + 89] ushr 24)
+        assertEquals(255, result[120 * w + 90] ushr 24)
     }
 
     @Test fun protectedTextureIsNeverCopiedAndUnevenTileSizesAreSafe() {

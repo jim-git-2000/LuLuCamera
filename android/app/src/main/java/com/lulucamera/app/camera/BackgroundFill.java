@@ -11,6 +11,7 @@ public final class BackgroundFill {
     private static final byte OUTER_MARGIN = 4;
     private static final byte FEATHER = 5;
     private static final byte INNER = 6;
+    private static final byte HAIR = 7;
 
     private BackgroundFill() {}
 
@@ -18,10 +19,11 @@ public final class BackgroundFill {
         if (width <= 0 || height <= 0 || colors.length != width * height || labels.length != colors.length)
             throw new IllegalArgumentException("Invalid mask dimensions");
         byte[] mask = labels.clone();
-        // 大图额外留一格，隔离头发和鞋底的杂色。扩边区在纹理阶段按原图像素筛选。
+        // 大图额外留两格，隔离头发和鞋底的杂色。扩边区在纹理阶段按原图像素筛选。
         if (Math.max(width, height) >= 192) {
             expand(mask, width, height, TARGET, INNER);
-            expand(mask, width, height, INNER, MARGIN);
+            expand(mask, width, height, INNER, HAIR);
+            expand(mask, width, height, HAIR, MARGIN);
         } else expand(mask, width, height, TARGET, MARGIN);
         expand(mask, width, height, MARGIN, OUTER_MARGIN);
         expand(mask, width, height, OUTER_MARGIN, FEATHER);

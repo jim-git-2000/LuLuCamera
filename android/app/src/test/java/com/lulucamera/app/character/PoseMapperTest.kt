@@ -92,6 +92,8 @@ class PoseMapperTest {
         val mirror = map(points.mapValues { (_, p) -> point(1 - p.point.x, p.point.y) })
         assertTrue(normal.left.armDegrees >= 90f && normal.headTiltDegrees > 5f)
         assertEquals(-normal.left.armDegrees, mirror.right.armDegrees, .001f)
+        assertTrue(normal.left.elbowBend > 25f)
+        assertEquals(-normal.left.elbowBend, mirror.right.elbowBend, .001f)
         assertEquals(-normal.headTiltDegrees, mirror.headTiltDegrees, .001f)
         assertEquals(0f, mirror.left.armDegrees, .001f)
     }

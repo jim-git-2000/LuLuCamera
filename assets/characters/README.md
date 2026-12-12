@@ -7,6 +7,6 @@
 | `lulu_a.png` | 橘子头饰、棕色短裤、白色小鸟斜挎包 | 1080 × 1457 |
 | `lulu_b.png` | 绿芽头饰、荷叶边帽、粉色连体衣 | 1075 × 1464 |
 
-Android 只打包这两个文件。更新后重新构建，执行 `python3 scripts/check-assets.py --require-all` 检查。运行图片必须有透明像素和可见主体，边长 64～4096 像素，单张不超过 8 MiB、总像素不超过 8,388,608。
+Android 只打包这两个文件。手臂、头和腿的分层路径由 `SpriteRig.kt` 按上述两张原图的坐标标定。更换造型后同步调整路径和关节位置。更新后重新构建，执行 `python3 scripts/check-assets.py --require-all` 检查。运行图片必须有透明像素和可见主体，边长 64～4096 像素，单张不超过 8 MiB、总像素不超过 8,388,608。
 
 高清服务默认直接使用上述图片。可选 `lulu_a_reference.png`、`lulu_b_reference.png` 专供服务端使用，更新后重启 Worker。不要在此放用户拍摄的照片、服务密钥或生成结果。

@@ -56,20 +56,15 @@ public final class BackgroundTexture {
                         if (color == 0 || labels[index] == BackgroundFill.PROTECTED) continue;
                         int x0 = ix * w / mw, x1 = (ix + 1) * w / mw;
                         int alpha = color >>> 24;
-                        boolean edge = labels[index] == 0;
+                        // 发丝、指尖和衣服的过渡色只占几个像素。按小格联合判断，
+                        // 避免逐像素半透明混合把同一条轮廓重新叠回背景。
+                        if (labels[index] == 0 && !containsEdge(src, w, x0, y0, x1, y1, color)) continue;
                         for (int y = y0; y < y1; y++) {
                             int row = y * w;
                             for (int x = x0; x < x1; x++) {
                                 int p = row + x;
-                                int a = alpha;
-                                if (edge) {
-                                    // 扩边只修明显异色的漏边。和背景接近时原样保留照片纹理。
-                                    int diff = contrast(src[p], color);
-                                    if (diff <= 10) continue;
-                                    a = Math.min(a, (diff - 10) * 12);
-                                }
                                 int texture = donor < 0 ? 0 : src[p + offset];
-                                out[p] = (a << 24) | channel(color, texture, base, 16) |
+                                out[p] = (alpha << 24) | channel(color, texture, base, 16) |
                                         channel(color, texture, base, 8) | channel(color, texture, base, 0);
                             }
                         }
@@ -77,6 +72,13 @@ public final class BackgroundTexture {
                 }
             }
         }
+    }
+
+    private static boolean containsEdge(int[] src, int w, int x0, int y0, int x1, int y1, int color) {
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+                if (contrast(src[y * w + x], color) > 10) return true;
+        return false;
     }
 
     private static boolean clean(byte[] labels, int[] patch, int x, int y, int w, int h) {

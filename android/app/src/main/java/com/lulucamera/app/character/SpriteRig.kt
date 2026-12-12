@@ -12,11 +12,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.lulucamera.app.model.CharacterId
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * 两张原画的关节和裁切线使用各自 PNG 的像素坐标。加载时切出紧凑纹理，
- * 预览只绘制位图和矩阵，不逐帧创建路径。躯干与肢体在关节处有少量重叠。
+ * 预览复用位图，屈肘时仅弯曲手臂网格。躯干与肢体在关节处有少量重叠。
  */
 internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
     private val bonnet = id == CharacterId.LULU_B
@@ -28,6 +30,35 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
 
     private class Part(val bitmap: Bitmap, val rect: RectF) {
         fun draw(canvas: Canvas, paint: Paint) = canvas.drawBitmap(bitmap, null, rect, paint)
+
+        // 沿肘部圆弧布置截面，保持短臂厚度。上臂固定，腕部沿弧线末端的切线延伸。
+        fun drawBent(canvas: Canvas, paint: Paint, pivotX: Float, elbowY: Float, degrees: Float) {
+            if (abs(degrees) < 1f) {
+                draw(canvas, paint)
+                return
+            }
+            val radians = Math.toRadians(degrees.toDouble()).toFloat()
+            val length = 156f
+            val radius = length / radians
+            val start = elbowY - length / 2f
+            val rows = 20
+            val cols = 4
+            val vertices = FloatArray((cols + 1) * (rows + 1) * 2)
+            var index = 0
+            for (i in 0..rows) {
+                val y = rect.top + rect.height() * i / rows
+                val t = ((y - start) / length).coerceIn(0f, 1f)
+                val tail = y - start - length * t
+                val c = cos(t * radians)
+                val s = sin(t * radians)
+                for (j in 0..cols) {
+                    val offset = rect.left + rect.width() * j / cols - pivotX
+                    vertices[index++] = pivotX + (radius + offset) * c - radius - tail * s
+                    vertices[index++] = start + (radius + offset) * s + tail * c
+                }
+            }
+            canvas.drawBitmapMesh(bitmap, cols, rows, vertices, 0, null, 0, paint)
+        }
     }
 
     private fun part(sprite: Bitmap, area: RectF, contour: Path.() -> Unit): Part {
@@ -59,8 +90,8 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
     }
     private val torso = part(sprite, RectF(192f, neck - 52f, 860f, foot + 43f)) {
         if (bonnet) {
-            moveTo(292f, 776f)
-            quadTo(528f, 784f, 751f, 774f)
+            moveTo(292f, 789f)
+            cubicTo(342f, 767f, 691f, 767f, 745f, 787f)
             cubicTo(712f, 842f, 728f, 917f, 765f, 1004f)
             lineTo(784f, 1069f)
             lineTo(829f, 1102f)
@@ -71,10 +102,10 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
             lineTo(203f, 1122f)
             lineTo(239f, 1084f)
             quadTo(286f, 1065f, 293f, 984f)
-            cubicTo(327f, 915f, 346f, 825f, 292f, 776f)
+            cubicTo(327f, 915f, 346f, 825f, 292f, 789f)
         } else {
-            moveTo(278f, 735f)
-            quadTo(538f, 757f, 786f, 735f)
+            moveTo(290f, 751f)
+            cubicTo(318f, 720f, 749f, 720f, 779f, 751f)
             cubicTo(754f, 819f, 785f, 899f, 810f, 1009f)
             lineTo(827f, 1022f)
             lineTo(852f, 1070f)
@@ -84,8 +115,8 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
             quadTo(345f, 1279f, 249f, 1258f)
             lineTo(213f, 1196f)
             lineTo(222f, 1010f)
-            quadTo(230f, 988f, 258f, 984f)
-            cubicTo(286f, 890f, 319f, 790f, 278f, 735f)
+            quadTo(230f, 988f, 246f, 984f)
+            cubicTo(280f, 890f, 312f, 790f, 290f, 751f)
         }
     }
     // A 左手被小鸟包局部遮住，复用镜像的完整右臂。B 保留两侧不同的袖边。
@@ -180,8 +211,12 @@ internal class SpriteRig(id: CharacterId, sprite: Bitmap) {
         canvas.save()
         canvas.rotate(motion.armDegrees, pivot, shoulder)
         canvas.scale(1f, 1f + reach * .22f, pivot, shoulder)
-        if (left && !bonnet) canvas.scale(-1f, 1f, 530f, shoulder)
-        (if (left) leftArm else rightArm).draw(canvas, paint)
+        val mirroredArm = left && !bonnet
+        if (mirroredArm) canvas.scale(-1f, 1f, 530f, shoulder)
+        val part = if (left) leftArm else rightArm
+        val elbowX = if (bonnet && left) 253f else 830f
+        part.drawBent(canvas, paint, elbowX, shoulder + 86f,
+            if (mirroredArm) -motion.elbowBend else motion.elbowBend)
         canvas.restore()
     }
 
